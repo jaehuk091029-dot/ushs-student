@@ -5,6 +5,7 @@
 하는 일
   급식(조식·중식·석식), 학사일정 → 나이스(NEIS)에서 자동으로 가져옴
   행사, 동아리, 홍보, 링크(기상곡 신청, 실험실 신청, 학교 위치알리미) · 링크 모음(나이스 학부모서비스 등), 학교 기사 → 아래 설정에 적은 내용으로 안내
+  휴대폰 알림(웹 푸시): 급식 알림(7시·12시·18시), 울곽 퀴즈 알림(게시판의 울곽 퀴즈에서 동의한 사람, /quiz/ 페이지에서 휴대폰을 이음)
 
 올리는 곳:  GitHub 저장소에 app.py, page.py, requirements.txt 를 올리고 Render 또는 Vercel 에 연결
            Render: Build Command = pip install -r requirements.txt / Start Command = python app.py
@@ -51,6 +52,10 @@ except Exception:
     PUSH_LIB = False
 
 from page import PAGE, ICON_B64, SW
+try:   # 울곽 퀴즈 알림 페이지. 파이 챗봇처럼 앱 화면 없이 이 파일만 쓰는 곳에서는 없어도 됨
+    from page import QUIZ_PAGE, QUIZ_SW, QUIZ_ICON_B64
+except ImportError:
+    QUIZ_PAGE = QUIZ_SW = QUIZ_ICON_B64 = ""
 from mapdata import MAP
 
 # ======================================================================
@@ -280,6 +285,13 @@ PUSH_SLOTS = [  # (급식 코드, 이름, 알림 보내기 시작 시각, 이 �
 ]
 # 알림 구독 묶음(암호화됨)이 보관되는 곳. 서버가 켜질 때 여기서 스스로 복구함 (저장소 이름이 바뀌면 같이 바꿀 것)
 PUSH_BACKUP_URL = "https://raw.githubusercontent.com/jaehuk091029-dot/ushs-student/push-data/subs.txt"
+
+# 3-5. 울곽 퀴즈 알림 (게시판의 울곽 퀴즈에서 '휴대폰 알림'에 동의한 사람의 휴대폰에 보냄)
+#      언제·누구에게 보낼지는 게시판(Apps Script 의 quizPushTick)이 정해서 /api/quiz/push 로 알려 주고, 이 서버는 보내기만 함.
+#      am 아침 7시(그날 아직 안 한 사람), pm 저녁 6시 30분·nt 밤 11시(그때까지도 안 한 사람). 숫자는 (보내기 시작, 이때까지만 받음) 하루의 몇 분째.
+#      게시판 Code.gs 의 QUIZ_PUSH_SLOTS 와 맞출 것. 알림 글은 아래 quiz_text() 에서 고침
+QUIZ_SLOTS = {"am": (7 * 60, 9 * 60), "pm": (18 * 60 + 30, 20 * 60 + 30), "nt": (23 * 60, 24 * 60)}
+QUIZ_URL = next((l["url"] for l in LINKS if l.get("title") == "게시판"), "") + "?app=quiz"   # 알림을 누르면 열리는 울곽 퀴즈
 
 # 3-2. 학교 기사 (구글 뉴스에서 아래 낱말로 검색해 제목에 그 낱말이 들어간 기사만 보여 줌)
 NEWS_WORDS = ["울산과학고", "울산과고"]
@@ -1270,7 +1282,12 @@ def push_state():
     day = today().strftime("%Y%m%d")
     for k in [k for k in SENT if not k.startswith(day)]:
         del SENT[k]
-    return json.dumps({"subs": [SUBS[k] for k in sorted(SUBS)], "sent": sorted(SENT)}, sort_keys=True, separators=(",", ":"))
+    for k in [k for k in QSENT if not k.startswith(day)]:
+        del QSENT[k]
+    state = {"subs": [SUBS[k] for k in sorted(SUBS)], "sent": sorted(SENT)}
+    if QSUBS:   # 울곽 퀴즈 알림으로 이은 휴대폰 (없으면 예전과 똑같은 묶음이 되도록 넣지 않음)
+        state["quiz"] = [QSUBS[k] for k in sorted(QSUBS)]
+    return json.dumps(state, sort_keys=True, separators=(",", ":"))
 
 
 PUSH_LOG = []    # 최근 전송 결과 (어디로 보냈는지는 적지 않고 성공·실패 이유만 적음). /api/push/status 에서 확인
@@ -1282,7 +1299,7 @@ def push_note(title, result):
     print("[알림]", title, result)
 
 
-def send_push(sub, payload):
+def send_push(sub, payload, store=None):
     priv, _ = vapid_keys()
     service = sub["endpoint"].split("/")[2]
     try:
@@ -1294,7 +1311,7 @@ def send_push(sub, payload):
         resp = getattr(e, "response", None)
         code = getattr(resp, "status_code", 0)
         if code in (404, 410):
-            SUBS.pop(sub["endpoint"], None)   # 브라우저에서 알림을 끈 구독은 지움
+            (SUBS if store is None else store).pop(sub["endpoint"], None)   # 브라우저에서 알림을 끈 구독은 지움
         push_note(payload.get("title", ""), "실패 " + str(code) + " (" + service + ") " + str(getattr(resp, "text", "") or e)[:120])
     except Exception as e:
         push_note(payload.get("title", ""), "실패 (" + service + ") " + repr(e)[:120])
@@ -1317,6 +1334,10 @@ def merge_blob(text):
                 SUBS.setdefault(s["endpoint"], clean_sub(s))
         for k in data.get("sent", []):
             SENT[str(k)] = True
+        for s in data.get("quiz", []):   # 울곽 퀴즈 알림. 지금 서버에 있는 것(새로 이은 번호)이 보관된 것보다 앞섬
+            pid = str(s.get("p") or "")
+            if valid_sub(s) and QUIZ_ID.match(pid) and len(QSUBS) < 3000:
+                QSUBS.setdefault(s["endpoint"], quiz_rec(s, pid, s.get("t")))
     return len(SUBS)
 
 
@@ -1348,12 +1369,14 @@ def meal_push_tick():
 
 def push_keeper():
     # 서버가 켜져 있는 동안 계속 도는 일꾼
+    KEEPER["on"] = True
     try:
         r = requests.get(PUSH_BACKUP_URL, timeout=10)
         if r.status_code == 200 and r.text.strip():
-            print("[알림] 보관된 구독 복구:", merge_blob(r.text), "명")
+            print("[알림] 보관된 구독 복구:", merge_blob(r.text), "명 · 울곽 퀴즈", len(QSUBS), "대")
     except Exception as e:
         print("[알림] 구독 복구 실패", repr(e))
+    RESTORED.set()
     n = 0
     while True:
         try:
@@ -1410,7 +1433,8 @@ def push_test():
 
 @app.route("/api/push/status", methods=["GET"])
 def push_status():
-    return jsonify({"on": push_on(), "subs": len(SUBS), "sent": sorted(SENT), "now": datetime.now(KST).strftime("%m-%d %H:%M:%S"), "log": PUSH_LOG[-30:]})
+    return jsonify({"on": push_on(), "subs": len(SUBS), "sent": sorted(SENT), "quiz": len(QSUBS), "qsent": len(QSENT),
+                    "now": datetime.now(KST).strftime("%m-%d %H:%M:%S"), "log": PUSH_LOG[-30:]})
 
 
 @app.route("/api/push/blob", methods=["GET"])
@@ -1419,7 +1443,7 @@ def push_blob():
         return "", 200, {"Content-Type": "text/plain"}
     with PUSH_LOCK:
         state = push_state()
-        if not SUBS and not SENT:
+        if not SUBS and not SENT and not QSUBS:
             return "", 200, {"Content-Type": "text/plain"}
         h = hashlib.sha256(state.encode()).hexdigest()[:16]
         if LAST_BLOB["hash"] != h:
@@ -1444,6 +1468,220 @@ def cron_meal_push():
     if not push_on():
         return jsonify({"ok": False})
     return jsonify(meal_push_tick())
+
+
+# ---------- 울곽 퀴즈 알림 (웹 푸시) ----------
+# 게시판의 울곽 퀴즈에서 '휴대폰 알림'에 동의한 사람이 /quiz/?p=번호 페이지를 열어 이 휴대폰을 이음(알림 허용).
+# 급식 알림과는 따로 구독함(서비스 워커 /quiz/sw.js, 범위 /quiz/). 계정은 받지 않고 퀴즈가 만든 번호(p, 22글자)만 둠.
+# 알림 시각이 되면 게시판이 '오늘 아직 안 한 사람'의 번호·이어 온 날 수·복습할 문제 수를 /api/quiz/push 로 보내 주고, 이 서버는 그 번호로 이은 휴대폰에 보냄.
+# 번호는 그 학생과 게시판만 알고, 보내는 글은 이 서버가 정한 것(quiz_text)뿐이며, 알림 시각에만 한 번씩 받으므로 따로 비밀 열쇠를 두지 않음.
+
+QSUBS = {}       # endpoint -> {"endpoint", "keys", "p": 번호, "t": 이은 때}
+QSENT = {}       # "날짜-때-번호" -> True (게시판이 다시 보내도 같은 알림을 두 번 보내지 않기 위함)
+QTRY = {}        # 시험 알림을 보낸 때 (너무 자주 못 보내게)
+QUIZ_ID = re.compile(r"^[A-Za-z0-9_-]{16,40}$")
+RESTORED = threading.Event()   # 서버가 켜진 뒤 보관된 구독을 다 읽었는지 (그 전에 온 알림 요청은 잠깐 기다림)
+KEEPER = {}                    # 일꾼(push_keeper)이 돌고 있는지
+
+
+def quiz_rec(s, pid, t=None):
+    r = clean_sub(s)
+    r["p"] = pid
+    r["t"] = int(t or time.time())
+    return r
+
+
+def quiz_devices(pid):
+    return [r for r in list(QSUBS.values()) if r.get("p") == pid]
+
+
+def quiz_wait():
+    if KEEPER.get("on"):
+        RESTORED.wait(20)
+
+
+def quiz_text(slot, keep, due, day):
+    """알림 글 (제목, 내용). keep = 어제까지 이어 온 날 수(오늘 하면 keep+1일째), due = 복습할 문제 수"""
+    alt = int(day[-2:]) % 2 if day[-2:].isdigit() else 0   # 날마다 조금씩 다른 글
+    rv = f" 복습할 문제도 {due}개 있어요." if due else ""
+    if slot == "am":
+        if keep:
+            return f"🔥 울곽 퀴즈 {keep}일째 이어 가는 중!", f"오늘 레슨 하나면 {keep + 1}일째예요. 듀공이 문제를 준비해 뒀어요 🦉"
+        if due:
+            return f"어제 틀린 문제 {due}개가 기다려요", "지금 다시 풀면 바로 내 것이 돼요. 오늘의 울곽 퀴즈, 시작해 볼까요?"
+        return (("좋은 아침이에요! 🦉", "듀공이 오늘의 울곽 퀴즈를 준비했어요. 레슨 하나는 몇 분이면 끝나요."),
+                ("오늘의 울곽 퀴즈가 도착했어요 🦉", "아침에 하나 풀어 두면 하루가 가벼워요. 레슨 하나만 해 볼까요?"))[alt]
+    if slot == "pm":
+        if keep:
+            return f"🔥 {keep}일 연속 기록이 위험해요!", "오늘은 아직 울곽 퀴즈를 안 했어요. 밤 12시가 지나면 0일로 돌아가요." + rv
+        return (("아직 오늘 퀴즈를 안 했어요", "듀공이 하루 종일 기다렸어요 🥺 저녁 먹고 울곽 퀴즈 레슨 하나만 해요." + rv),
+                ("듀공이 기다리고 있어요 🦉", "오늘 울곽 퀴즈를 아직 안 풀었어요. 레슨 하나만 하고 쉬어요." + rv))[alt]
+    if keep:
+        return f"⏰ {keep}일 연속 기록, 1시간 남았어요!", "지금 울곽 퀴즈 레슨 하나면 기록을 지킬 수 있어요. 듀공이 마지막으로 부탁해요 🙏"
+    return "⏰ 오늘이 1시간 남았어요", "자기 전에 울곽 퀴즈 딱 하나만! 오늘 하면 🔥 연속 기록이 시작돼요."
+
+
+def quiz_payload(title, body, tag="uq-nag"):
+    return {"title": title, "body": body, "tag": tag, "url": QUIZ_URL}
+
+
+def send_jobs(jobs, store):
+    n = 0
+    for sub, payload in jobs:
+        n += send_push(sub, payload, store)
+    print("[퀴즈 알림] 보냄", n, "/", len(jobs))
+
+
+def quiz_rate(key, sec):
+    now = time.time()
+    with PUSH_LOCK:
+        for k in [k for k, t in QTRY.items() if now - t > 600]:
+            del QTRY[k]
+        if now - QTRY.get(key, 0) < sec:
+            return False
+        QTRY[key] = now
+    return True
+
+
+@app.route("/quiz/", methods=["GET"])
+def quiz_page():
+    pid = request.args.get("p", "")
+    if not QUIZ_ID.match(pid):
+        pid = ""
+    mani = "/quiz/manifest.json" + ("?p=" + pid if pid else "")
+    html = QUIZ_PAGE.replace("__PID__", pid).replace("__QUIZ__", QUIZ_URL).replace("__MANI__", mani)
+    return html, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+
+
+@app.route("/quiz/sw.js", methods=["GET"])
+def quiz_sw():
+    return QUIZ_SW, 200, {"Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-cache"}
+
+
+@app.route("/quiz/manifest.json", methods=["GET"])
+def quiz_manifest():
+    # 아이폰은 이 페이지를 홈 화면에 추가해야 알림을 받음. 홈 화면에서 열 때도 번호가 따라오게 시작 주소에 넣음
+    pid = request.args.get("p", "")
+    start = "/quiz/" + ("?p=" + pid if QUIZ_ID.match(pid) else "")
+    return jsonify({
+        "name": "울곽 퀴즈 알림", "short_name": "울곽 퀴즈", "id": "/quiz/", "start_url": start, "scope": "/quiz/",
+        "display": "standalone", "background_color": "#ffffff", "theme_color": "#e9963c",
+        "icons": [{"src": "/quiz/icon.png", "sizes": "192x192", "type": "image/png", "purpose": "any"}],
+    })
+
+
+@app.route("/quiz/icon.png", methods=["GET"])
+def quiz_icon():
+    return base64.b64decode(QUIZ_ICON_B64 or ICON_B64), 200, {"Content-Type": "image/png", "Cache-Control": "public, max-age=604800"}
+
+
+@app.route("/api/quiz/subscribe", methods=["POST"])
+def quiz_subscribe():
+    d = request.get_json(silent=True) or {}
+    pid, s = str(d.get("p") or ""), d.get("sub") or {}
+    if not push_on() or not QUIZ_ID.match(pid) or not valid_sub(s):
+        return jsonify({"ok": False}), 400
+    ep = s["endpoint"]
+    with PUSH_LOCK:
+        old = QSUBS.get(ep)
+        if not old and len(QSUBS) >= 3000:
+            return jsonify({"ok": False}), 400
+        same = bool(old and old.get("p") == pid)
+        rec = QSUBS[ep] = quiz_rec(s, pid, old.get("t") if same else None)
+    if d.get("hello") and not same:   # 방금 이은 휴대폰에는 잘 이어졌는지 바로 알 수 있게 한 번 보내 줌
+        hello = quiz_payload("울곽 퀴즈 알림이 켜졌어요 🦉", "내일 아침 7시에 만나요! 그날 퀴즈를 안 하면 저녁 6시 30분과 밤 11시에 한 번 더 알려 드려요.", "uq-hello")
+        threading.Thread(target=send_push, args=(rec, hello, QSUBS), daemon=True).start()
+    return jsonify({"ok": True, "n": len(quiz_devices(pid))})
+
+
+@app.route("/api/quiz/unsubscribe", methods=["POST"])
+def quiz_unsubscribe():
+    d = request.get_json(silent=True) or {}
+    with PUSH_LOCK:
+        QSUBS.pop(str(d.get("endpoint") or ""), None)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/quiz/status", methods=["GET"])
+def quiz_status():
+    # 퀴즈 화면(다른 주소)에서도 물을 수 있게 열어 둠. 그 번호로 이은 기기 수만 알려 줌
+    pid = request.args.get("p", "")
+    n = len(quiz_devices(pid)) if QUIZ_ID.match(pid) else 0
+    resp = jsonify({"ok": push_on(), "n": n})
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.route("/api/quiz/test", methods=["POST"])
+def quiz_test():
+    # 알림 페이지의 '시험 알림 보내기': 이 기기에만
+    d = request.get_json(silent=True) or {}
+    rec = QSUBS.get(str(d.get("endpoint") or ""))
+    if not push_on() or not rec:
+        return jsonify({"ok": False}), 400
+    if not quiz_rate("e:" + rec["endpoint"], 15):
+        return jsonify({"ok": False, "why": "잠시 뒤에 다시"}), 429
+    ok = send_push(rec, quiz_payload("울곽 퀴즈 시험 알림 🦉", "이 휴대폰으로 알림이 잘 와요. 누르면 울곽 퀴즈가 열려요.", "uq-test"), QSUBS)
+    return jsonify({"ok": ok})
+
+
+@app.route("/api/quiz/ping", methods=["POST"])
+def quiz_ping():
+    # 울곽 퀴즈의 '시험 알림 보내기'(게시판 서버가 부름): 그 번호로 이은 기기 모두에
+    d = request.get_json(silent=True) or {}
+    pid = str(d.get("p") or "")
+    if not push_on() or not QUIZ_ID.match(pid):
+        return jsonify({"ok": False}), 400
+    quiz_wait()
+    devs = quiz_devices(pid)
+    if devs and quiz_rate("p:" + pid, 15):
+        p = quiz_payload("울곽 퀴즈 시험 알림 🦉", "휴대폰 알림이 잘 와요. 누르면 울곽 퀴즈가 열려요.", "uq-test")
+        threading.Thread(target=send_jobs, args=([(r, p) for r in devs], QSUBS), daemon=True).start()
+    return jsonify({"ok": True, "n": len(devs)})
+
+
+@app.route("/api/quiz/push", methods=["POST"])
+def quiz_push():
+    # 게시판(울곽 퀴즈)이 알림 시각에 부름: {"slot": "am"|"pm"|"nt", "day": "YYYYMMDD", "list": [{"p": 번호, "k": 이어 온 날 수, "d": 복습할 문제 수}]}
+    if not push_on():
+        return jsonify({"ok": False, "why": "알림이 꺼져 있음"}), 503
+    quiz_wait()
+    d = request.get_json(silent=True) or {}
+    slot, day, items = d.get("slot"), str(d.get("day") or ""), d.get("list")
+    now = datetime.now(KST)
+    mins = now.hour * 60 + now.minute
+    win = QUIZ_SLOTS.get(slot) if isinstance(slot, str) else None
+    if not win or day != now.strftime("%Y%m%d") or not (win[0] - 3 <= mins < win[1]) or not isinstance(items, list) or len(items) > 5000:
+        return jsonify({"ok": False, "why": "알림 시각이 아니거나 내용이 이상함"}), 400
+    jobs, got, dup = [], 0, 0
+    with PUSH_LOCK:
+        by = {}
+        for r in QSUBS.values():
+            by.setdefault(r.get("p"), []).append(r)
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            pid = str(it.get("p") or "")
+            devs = by.get(pid) if QUIZ_ID.match(pid) else None
+            if not devs:
+                continue
+            key = day + "-" + slot + "-" + pid
+            if QSENT.get(key):
+                dup += 1
+                continue
+            QSENT[key] = True
+            got += 1
+            try:
+                keep, due = max(0, min(9999, int(it.get("k") or 0))), max(0, min(999, int(it.get("d") or 0)))
+            except (TypeError, ValueError):
+                keep, due = 0, 0
+            title, body = quiz_text(slot, keep, due, day)
+            jobs += [(r, quiz_payload(title, body)) for r in devs]
+    if jobs:
+        threading.Thread(target=send_jobs, args=(jobs, QSUBS), daemon=True).start()
+    print("[퀴즈 알림]", slot, "받은 번호", len(items), "· 보낼 사람", got, "· 기기", len(jobs), "· 이미 보냄", dup)
+    return jsonify({"ok": True, "got": got, "sent": len(jobs), "dup": dup})
 
 
 @app.route("/api/map", methods=["GET"])
