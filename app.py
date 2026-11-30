@@ -30,10 +30,13 @@ import io
 import json
 import os
 import sys
+import signal
 import threading
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import xml.etree.ElementTree as ET
@@ -46,7 +49,8 @@ try:  # 급식 알림(웹 푸시)에 쓰는 도구. 설치가 안 돼 있으면 
     from cryptography.fernet import Fernet, InvalidToken
     from cryptography.hazmat.primitives import serialization
     from cryptography.hazmat.primitives.asymmetric import ec
-    from pywebpush import webpush, WebPushException
+    from pywebpush import WebPusher
+    from py_vapid import Vapid
     PUSH_LIB = True
 except Exception:
     PUSH_LIB = False
@@ -1072,8 +1076,9 @@ def one_link(l):
 def noti():
     times = " · ".join(s[1] + " " + str(int(s[2])) + "시" for s in PUSH_SLOTS)
     desc = ("매일 " + times + "에 그 끼니 급식을 휴대폰 알림으로 보내 드려요.\n"
-            "아래 버튼으로 앱을 열고 '급식 알림 받기'를 한 번만 누르면 돼요.\n"
-            "아이폰은 먼저 '홈 화면에 추가'를 한 뒤 그 앱에서 눌러 주세요.")
+            "아래 버튼으로 앱을 열고 '급식 알림 받기'를 한 번만 누르면 돼요. 카톡 안에서 열리면 '크롬으로 열기'(아이폰은 '사파리로 열기')를 먼저 눌러 주세요.\n"
+            "아이폰은 '홈 화면에 추가'를 한 뒤 그 앱에서 눌러 주세요.\n"
+            "알림이 안 오면 앱의 '알림이 안 와요?'를 눌러 보세요.")
     return reply([{"textCard": card("🔔 급식 알림 받기", desc, [link_button("알림 켜러 가기", APP_URL + "/#meal")])}])
 
 
@@ -1231,17 +1236,34 @@ def api_info():
 
 
 # ---------- 급식 알림 (웹 푸시) ----------
-# 구독 정보는 서버 메모리에 두고, GitHub Actions 가 틈틈이 암호화된 묶음으로 받아 저장소(push-data 가지)에 보관함.
-# 서버는 켜질 때 그 묶음을 스스로 읽어 복구하고, 잠들지 않도록 10분마다 자기 주소를 한 번씩 부르며,
-# 1분마다 시계를 보고 7시·12시·18시가 되면 직접 알림을 보냄. 알림 열쇠는 NEIS_KEY 에서 만들어 따로 넣을 것이 없음.
+# 구독 정보는 서버 메모리에 두고, GitHub Actions 가 틈틈이(실제로는 한 시간쯤마다) 암호화된 묶음으로 받아 저장소(push-data 가지)에 보관함.
+# 서버는 켜질 때 그 묶음을 스스로 읽어 복구하고, 꺼질 때(새 배포 등)는 새 서버에 지금 묶음을 바로 넘겨줌(아직 보관 안 된 새 구독이 사라지지 않게).
+# 잠들지 않도록 10분마다 자기 주소를 한 번씩 부르며, 매분 시작 무렵 시계를 보고 7시·12시·18시가 되면 직접 알림을 보냄.
+# 알림 주소가 끝나면(404·410: 브라우저에서 알림을 끄거나 지움) '끝난 주소'로 적어 두어, 보관 묶음에서 되살아나 계속 실패하는 일이 없게 함.
+# 앱 화면은 열 때마다 자기 구독을 서버에 다시 알려 주고, 끝난 주소라는 답을 받으면 스스로 새로 구독함(아이폰은 버튼 한 번).
+# 알림 열쇠는 NEIS_KEY 에서 만들어 따로 넣을 것이 없음.
 
-SUBS = {}        # endpoint -> 구독 정보
+SUBS = {}        # endpoint -> {"endpoint", "keys", "t": 이 구독이 살아 있다고 마지막으로 확인한 때(초)}
 SENT = {}        # "날짜-끼니" -> True (같은 알림을 두 번 보내지 않기 위함)
+GONE = {}        # 끝난 알림 주소의 해시 -> 끝난 때(초). 보관 묶음에서 되살아나지 않게 함 (GONE_DAYS 일이 지나면 잊음)
+LAST = {}        # 알림 주소의 해시 -> 그 기기에 마지막으로 보낸 끼니 알림 {"k", "w", "s", "r", "a"} (메모리에만 둠. 앱의 '마지막 알림' 표시용)
+SLOTS = []       # 최근 끼니 알림 결과 (/api/push/status 에서 확인)
+NOMEAL = {}      # "날짜-끼니" -> 나이스에 그 끼니 급식이 없다고 처음 본 때 (몇 분 뒤 한 번 더 보고 끝냄)
+TICK = {"busy": False, "neis": 0.0, "sending": 0}
+BACKUP = {"ok": False, "from": "", "at": "", "saved": ""}   # 보관 묶음을 읽었는지(읽기 전에는 묶음을 내주지 않음), 마지막으로 묶음을 내준 때
 LAST_BLOB = {"hash": "", "text": ""}
-PUSH_LOCK = threading.Lock()
+VAPID_CACHE = {}
+PUSH_LOCK = threading.RLock()
+PUSH_TLS = threading.local()
 SELF_URL = os.environ.get("RENDER_EXTERNAL_URL", "").rstrip("/")
 PUSH_HOST = SELF_URL.replace("https://", "") or "ushs-student.onrender.com"
+INSTANCE = os.environ.get("RENDER_INSTANCE_ID", "") or hashlib.sha256(os.urandom(16)).hexdigest()[:10]
+STARTED = datetime.now(KST).strftime("%m-%d %H:%M:%S")
 PUSH_HOSTS = ("fcm.googleapis.com", ".push.services.mozilla.com", ".notify.windows.com", ".push.apple.com")
+GONE_DAYS = 45            # 끝난 주소를 기억하는 날 수
+MEAL_TTL = 2 * 3600       # 휴대폰이 꺼져 있다가 2시간 안에 켜지면 그때라도 받음 (그보다 늦은 끼니 알림은 버림)
+RETRY_WAITS = (15, 60)    # 알림 서비스가 잠깐 안 될 때(시간 초과·429·5xx) 다시 보내기 전에 기다리는 초
+MEAL_KEY = re.compile(r"^\d{8}-\d$")
 
 
 def push_on():
@@ -1253,15 +1275,42 @@ def push_secret(tag):
 
 
 def vapid_keys():
-    n = int.from_bytes(push_secret("vapid"), "big") % (2 ** 255) + 1
-    key = ec.derive_private_key(n, ec.SECP256R1())
-    raw = base64.urlsafe_b64encode(n.to_bytes(32, "big")).decode().rstrip("=")
-    pub = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
-    return raw, base64.urlsafe_b64encode(pub).decode().rstrip("=")
+    if "keys" not in VAPID_CACHE:
+        n = int.from_bytes(push_secret("vapid"), "big") % (2 ** 255) + 1
+        key = ec.derive_private_key(n, ec.SECP256R1())
+        raw = base64.urlsafe_b64encode(n.to_bytes(32, "big")).decode().rstrip("=")
+        pub = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+        VAPID_CACHE["keys"] = (raw, base64.urlsafe_b64encode(pub).decode().rstrip("="))
+    return VAPID_CACHE["keys"]
+
+
+def vapid_header(endpoint):
+    # 알림 서비스(주소의 앞부분)마다 VAPID 서명을 한 번 만들어 6시간 동안 다시 씀(유효 기간 12시간).
+    # 애플은 서명(JWT)을 한 시간에 한 번보다 자주 바꾸지 말고 유효 기간은 하루를 넘기지 말라고 함
+    p = urlparse(endpoint)
+    aud = p.scheme + "://" + p.netloc
+    now = time.time()
+    with PUSH_LOCK:
+        hit = VAPID_CACHE.get(aud)
+        if hit and now - hit[0] < 6 * 3600:
+            return hit[1]
+        if "signer" not in VAPID_CACHE:
+            VAPID_CACHE["signer"] = Vapid.from_string(private_key=vapid_keys()[0])
+        hdr = VAPID_CACHE["signer"].sign({"sub": "https://" + PUSH_HOST, "aud": aud, "exp": int(now) + 12 * 3600})
+        VAPID_CACHE[aud] = (now, hdr)
+        return hdr
 
 
 def fernet():
     return Fernet(base64.urlsafe_b64encode(push_secret("blob")))
+
+
+def push_session():
+    # 일꾼마다 연결을 하나씩 두고 다시 씀(알림 서비스와의 연결을 매번 새로 맺지 않음)
+    s = getattr(PUSH_TLS, "s", None)
+    if s is None:
+        s = PUSH_TLS.s = requests.Session()
+    return s
 
 
 def valid_sub(s):
@@ -1274,8 +1323,28 @@ def valid_sub(s):
         return False
 
 
-def clean_sub(s):
-    return {"endpoint": s["endpoint"], "keys": {"p256dh": s["keys"]["p256dh"], "auth": s["keys"]["auth"]}}
+def clean_sub(s, t=None):
+    r = {"endpoint": s["endpoint"], "keys": {"p256dh": s["keys"]["p256dh"], "auth": s["keys"]["auth"]}}
+    if t:
+        r["t"] = int(t)
+    return r
+
+
+def ep_id(ep):
+    return hashlib.sha256(str(ep).encode("utf-8")).hexdigest()[:24]
+
+
+def is_gone(ep, t=0):
+    # 끝난 주소로 적힌 뒤에 다시 살아 있다고 확인된 적이 없으면 True
+    g = GONE.get(ep_id(ep))
+    return g is not None and g >= int(t or 0)
+
+
+def forget(ep, store=None):
+    # 끝난 주소: 목록에서 지우고 '끝난 주소'로 적어 둠
+    with PUSH_LOCK:
+        (SUBS if store is None else store).pop(ep, None)
+        GONE[ep_id(ep)] = int(time.time())
 
 
 def push_state():
@@ -1284,9 +1353,16 @@ def push_state():
         del SENT[k]
     for k in [k for k in QSENT if not k.startswith(day)]:
         del QSENT[k]
+    for k in [k for k in NOMEAL if not k.startswith(day)]:
+        del NOMEAL[k]
+    old = int(time.time()) - GONE_DAYS * 86400
+    for k in [k for k, t in GONE.items() if t < old]:
+        del GONE[k]
     state = {"subs": [SUBS[k] for k in sorted(SUBS)], "sent": sorted(SENT)}
-    if QSUBS:   # 울곽 퀴즈 알림으로 이은 휴대폰 (없으면 예전과 똑같은 묶음이 되도록 넣지 않음)
+    if QSUBS:   # 울곽 퀴즈 알림으로 이은 휴대폰 (없으면 넣지 않음)
         state["quiz"] = [QSUBS[k] for k in sorted(QSUBS)]
+    if GONE:
+        state["gone"] = dict(GONE)
     return json.dumps(state, sort_keys=True, separators=(",", ":"))
 
 
@@ -1294,99 +1370,275 @@ PUSH_LOG = []    # 최근 전송 결과 (어디로 보냈는지는 적지 않고
 
 
 def push_note(title, result):
-    PUSH_LOG.append({"time": datetime.now(KST).strftime("%m-%d %H:%M:%S"), "title": title, "result": result})
-    del PUSH_LOG[:-30]
+    with PUSH_LOCK:
+        PUSH_LOG.append({"time": datetime.now(KST).strftime("%m-%d %H:%M:%S"), "title": title, "result": result})
+        del PUSH_LOG[:-40]
     print("[알림]", title, result)
 
 
-def send_push(sub, payload, store=None):
-    priv, _ = vapid_keys()
+def note_last(eid, payload, result):
+    # 끼니 알림만 기기별로 기억함 (앱 화면의 '마지막 알림' 표시용)
+    k = str(payload.get("k") or "")
+    if not MEAL_KEY.match(k):
+        return
+    with PUSH_LOCK:
+        LAST[eid] = {"k": k, "w": payload.get("w", ""), "s": int(time.time()), "r": result, "a": 0}
+        if len(LAST) > 6000:
+            for x in sorted(LAST, key=lambda x: LAST[x]["s"])[:1000]:
+                del LAST[x]
+
+
+def last_view(last):
+    if not last:
+        return None
+    d = datetime.fromtimestamp(last["s"], KST)
+    return {"day": f"{d.month}월 {d.day}일", "w": last.get("w", ""), "at": d.strftime("%H:%M"), "r": last["r"], "seen": bool(last.get("a"))}
+
+
+def send_push(sub, payload, store=None, ttl=3600, topic=None, quiet=False):
+    """한 기기에 알림 하나를 보냄. 돌려주는 값: "ok" | "gone"(끝난 주소라 지움) | "retry"(잠깐 문제, 다시 보낼 만함) | "fail" """
     service = sub["endpoint"].split("/")[2]
+    title = payload.get("title", "")
     try:
-        webpush(clean_sub(sub), json.dumps(payload, ensure_ascii=False).encode("utf-8"), vapid_private_key=priv,
-                vapid_claims={"sub": "https://" + PUSH_HOST}, ttl=3600, timeout=8, headers={"Urgency": "high"})
-        push_note(payload.get("title", ""), "성공 (" + service + ")")
-        return True
-    except WebPushException as e:
-        resp = getattr(e, "response", None)
-        code = getattr(resp, "status_code", 0)
-        if code in (404, 410):
-            (SUBS if store is None else store).pop(sub["endpoint"], None)   # 브라우저에서 알림을 끈 구독은 지움
-        push_note(payload.get("title", ""), "실패 " + str(code) + " (" + service + ") " + str(getattr(resp, "text", "") or e)[:120])
+        headers = dict(vapid_header(sub["endpoint"]))
+        headers["Urgency"] = "high"
+        if topic:
+            headers["Topic"] = topic   # 휴대폰이 꺼져 있는 동안 쌓인 같은 종류 알림은 마지막 것만 받게 함
+        r = WebPusher(clean_sub(sub), requests_session=push_session()).send(
+            json.dumps(payload, ensure_ascii=False).encode("utf-8"), headers, ttl=ttl, timeout=10)
+        code, text = r.status_code, (r.text or "").strip()[:120]
     except Exception as e:
-        push_note(payload.get("title", ""), "실패 (" + service + ") " + repr(e)[:120])
-    return False
+        code, text = 0, repr(e)[:120]
+    if code in (200, 201, 202):
+        result = "ok"
+    elif code in (404, 410):
+        result = "gone"
+        forget(sub["endpoint"], store)   # 브라우저에서 알림을 끄거나 지운 구독. 다시 살아나지 않게 적어 둠
+    elif code == 0 or code == 429 or code >= 500:
+        result = "retry"
+    else:
+        result = "fail"
+    note_last(ep_id(sub["endpoint"]), payload, result)
+    if result == "ok":
+        if not quiet:
+            push_note(title, "성공 (" + service + ")")
+    elif result == "gone":
+        push_note(title, "끝난 주소라 지움 " + str(code) + " (" + service + ")")
+    else:
+        push_note(title, "실패 " + (str(code) + " " if code else "") + "(" + service + ") " + text)
+    return result
 
 
-def send_all(payload):
-    total, n = len(SUBS), 0
-    for sub in list(SUBS.values()):
-        n += send_push(sub, payload)
-    print("[알림] 보냄", n, "/", total, payload.get("title"))
+def send_batch(jobs, label, store=None, ttl=3600, topic=None, stat=None):
+    """여러 기기에 한꺼번에(8대씩 동시에) 보냄. 잠깐 실패한 것은 15초·60초 뒤에 다시 보내 봄"""
+    count = {"ok": 0, "gone": 0, "fail": 0}
+    todo = list(jobs)
+    with PUSH_LOCK:
+        TICK["sending"] += 1
+    try:
+        for i in range(len(RETRY_WAITS) + 1):
+            if not todo:
+                break
+            if i:
+                time.sleep(RETRY_WAITS[i - 1])
+            with ThreadPoolExecutor(max_workers=min(8, len(todo))) as ex:
+                res = list(ex.map(lambda j: send_push(j[0], j[1], store, ttl, topic, quiet=True), todo))
+            again = []
+            for job, r in zip(todo, res):
+                if r == "retry":
+                    again.append(job)
+                else:
+                    count[r] += 1
+            todo = again
+            if stat is not None:
+                with PUSH_LOCK:
+                    stat.update(ok=count["ok"], gone=count["gone"], fail=count["fail"] + len(todo))
+        count["fail"] += len(todo)
+    finally:
+        with PUSH_LOCK:
+            TICK["sending"] -= 1
+    msg = "보냄 " + str(count["ok"]) + " / " + str(len(jobs))
+    if count["gone"]:
+        msg += " · 끝난 주소 " + str(count["gone"]) + "개 지움"
+    if count["fail"]:
+        msg += " · 실패 " + str(count["fail"])
+    push_note(label, msg)
+    return count
 
 
-def merge_blob(text):
+def merge_blob(text, source=""):
+    # 보관 묶음을 지금 목록에 합침(합집합). 끝난 주소는 되살리지 않고, 이미 끝난 것으로 적힌 주소는 지금 목록에서도 지움
     lines = text.strip().split("\n")
     data = json.loads(fernet().decrypt(lines[-1].encode()).decode())
     with PUSH_LOCK:
+        for h, t in (data.get("gone") or {}).items():
+            try:
+                t = int(t)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(h, str) and len(h) <= 64 and t > GONE.get(h, -1):
+                GONE[h] = t
+        for store in (SUBS, QSUBS):
+            for ep in [ep for ep, s in store.items() if is_gone(ep, s.get("t"))]:
+                del store[ep]
         for s in data.get("subs", []):
-            if valid_sub(s) and len(SUBS) < 3000:
-                SUBS.setdefault(s["endpoint"], clean_sub(s))
+            if not valid_sub(s) or is_gone(s["endpoint"], s.get("t")):
+                continue
+            cur = SUBS.get(s["endpoint"])
+            if cur is None:
+                if len(SUBS) < 3000:
+                    SUBS[s["endpoint"]] = clean_sub(s, s.get("t"))
+            elif int(s.get("t") or 0) > int(cur.get("t") or 0):
+                cur["t"] = int(s["t"])
         for k in data.get("sent", []):
             SENT[str(k)] = True
         for s in data.get("quiz", []):   # 울곽 퀴즈 알림. 지금 서버에 있는 것(새로 이은 번호)이 보관된 것보다 앞섬
             pid = str(s.get("p") or "")
-            if valid_sub(s) and QUIZ_ID.match(pid) and len(QSUBS) < 3000:
+            if valid_sub(s) and QUIZ_ID.match(pid) and len(QSUBS) < 3000 and not is_gone(s["endpoint"], s.get("t")):
                 QSUBS.setdefault(s["endpoint"], quiz_rec(s, pid, s.get("t")))
-    return len(SUBS)
+        if source:
+            BACKUP.update(ok=True, at=datetime.now(KST).strftime("%m-%d %H:%M:%S"))
+            BACKUP["from"] = source
+        return len(SUBS)
 
 
-def meal_push_tick():
-    # 지금이 알림 시간이면 그 끼니 급식을 한 번만 보냄. 구독자가 없거나 급식 조회에 실패하면 다음에 다시 시도함
-    now = datetime.now(KST)
+def meal_menu(day, code):
+    """끼니 알림용 급식 조회(저장해 둔 답을 쓰지 않음). 메뉴 목록, 또는 그 끼니 급식이 없으면 None. 나이스 오류면 예외"""
+    q = {"Type": "json", "pIndex": 1, "pSize": 100, "ATPT_OFCDC_SC_CODE": ATPT_CODE, "SD_SCHUL_CODE": school_code(), "MLSV_YMD": day}
+    if NEIS_KEY:
+        q["KEY"] = NEIS_KEY
+    data = requests.get("https://open.neis.go.kr/hub/mealServiceDietInfo", params=q, timeout=10).json()
+    box = data.get("mealServiceDietInfo")
+    if box:
+        rows = box[1].get("row", []) if len(box) > 1 else []
+        for row in rows:
+            if str(row.get("MMEAL_SC_CODE")) == code:
+                return menu_items(row.get("DDISH_NM")) or None
+        return None
+    res = (data.get("RESULT") or {}).get("CODE", "")
+    if res == "INFO-200":   # 해당하는 데이터가 없음
+        return None
+    raise RuntimeError("나이스 " + (res or "응답 이상"))
+
+
+def meal_push_tick(now=None):
+    # 지금이 알림 시간이면 그 끼니 급식을 한 번만 보냄. 구독자가 없거나 급식 조회에 실패하면 다음 1분에 다시 시도함
+    now = now or datetime.now(KST)
     h = now.hour + now.minute / 60
     slot = next((s for s in PUSH_SLOTS if s[2] <= h < s[3]), None)
     if not slot:
         return {"ok": True, "sent": 0, "why": "알림 시간이 아님"}
-    key = now.strftime("%Y%m%d") + "-" + slot[0]
+    day = now.strftime("%Y%m%d")
+    key = day + "-" + slot[0]
     with PUSH_LOCK:
         if SENT.get(key):
             return {"ok": True, "sent": 0, "why": "이미 보냄"}
         if not SUBS:
             return {"ok": True, "sent": 0, "why": "구독자 없음"}
+        if TICK["busy"]:
+            return {"ok": True, "sent": 0, "why": "보내는 중"}
+        if not BACKUP["ok"] and h < slot[2] + 0.34:
+            return {"ok": True, "sent": 0, "why": "보관된 구독을 읽는 중"}   # 일부에게만 보내고 끝나는 것을 막으려고 20분까지 기다림
+        if key in NOMEAL and time.time() - NOMEAL[key] < 240:
+            return {"ok": True, "sent": 0, "why": "급식 없음(잠시 뒤 다시 확인)"}
+        if time.time() - TICK["neis"] < 40:
+            return {"ok": True, "sent": 0, "why": "잠시 뒤 다시"}
+        TICK["busy"], TICK["neis"] = True, time.time()
+    try:
         try:
-            rows = neis("mealServiceDietInfo", {"MLSV_YMD": now.strftime("%Y%m%d"), "MMEAL_SC_CODE": slot[0]})
+            menu = meal_menu(day, slot[0])
         except Exception as e:
             print("[알림] 급식 조회 실패", repr(e))
             return {"ok": False, "why": "급식 조회 실패"}
-        SENT[key] = True
-    if not rows:
-        return {"ok": True, "sent": 0, "why": "급식 없음"}
-    payload = {"title": "오늘 " + slot[1] + " 급식", "body": ", ".join(menu_items(rows[0].get("DDISH_NM"))), "tag": "meal-" + key, "url": "/"}
-    threading.Thread(target=send_all, args=(payload,), daemon=True).start()
-    return {"ok": True, "sent": len(SUBS)}
+        with PUSH_LOCK:
+            if SENT.get(key):
+                return {"ok": True, "sent": 0, "why": "이미 보냄"}
+            if not menu:
+                if key not in NOMEAL:   # 나이스가 잠깐 비어 있는 경우도 있어서 4분 뒤에 한 번 더 봄
+                    NOMEAL[key] = time.time()
+                    return {"ok": True, "sent": 0, "why": "급식 없음(잠시 뒤 다시 확인)"}
+                SENT[key] = True
+                SLOTS.append({"k": key, "n": slot[1], "at": now.strftime("%m-%d %H:%M:%S"), "to": 0, "ok": 0, "gone": 0, "fail": 0, "seen": 0, "why": "급식 없음"})
+                del SLOTS[:-12]
+                return {"ok": True, "sent": 0, "why": "급식 없음"}
+            SENT[key] = True
+            targets = list(SUBS.values())
+            stat = {"k": key, "n": slot[1], "at": now.strftime("%m-%d %H:%M:%S"), "to": len(targets), "ok": 0, "gone": 0, "fail": 0, "seen": 0}
+            SLOTS.append(stat)
+            del SLOTS[:-12]
+        payload = {"title": "오늘 " + slot[1] + " 급식", "body": ", ".join(menu), "tag": "meal-" + key, "url": "/#meal", "k": key, "w": slot[1]}
+        threading.Thread(target=send_batch, args=([(s, payload) for s in targets], payload["title"]),
+                         kwargs={"ttl": MEAL_TTL, "topic": "meal", "stat": stat}, daemon=True).start()
+        return {"ok": True, "sent": len(targets)}
+    finally:
+        with PUSH_LOCK:
+            TICK["busy"] = False
+
+
+def restore_from_github():
+    # 저장소에 보관된 묶음을 읽어 합침. 주소 뒤의 t 는 깃허브가 잠깐 저장해 둔 예전 묶음을 받지 않으려고 붙임
+    try:
+        r = requests.get(PUSH_BACKUP_URL, params={"t": int(time.time())}, timeout=15)
+        if r.status_code == 404:
+            BACKUP.update(ok=True, at=datetime.now(KST).strftime("%m-%d %H:%M:%S"))
+            BACKUP["from"] = "보관된 것 없음"
+            return
+        r.raise_for_status()
+        if not r.text.strip():
+            BACKUP.update(ok=True, at=datetime.now(KST).strftime("%m-%d %H:%M:%S"))
+            BACKUP["from"] = "보관된 것 없음"
+            return
+        print("[알림] 보관된 구독 복구:", merge_blob(r.text, "github"), "명 · 울곽 퀴즈", len(QSUBS), "대 · 끝난 주소", len(GONE), "개")
+    except InvalidToken:
+        print("[알림] 보관된 구독을 풀지 못함 (NEIS_KEY 가 바뀌었으면 모두 다시 구독해야 함)")
+        BACKUP.update(ok=True, at=datetime.now(KST).strftime("%m-%d %H:%M:%S"))
+        BACKUP["from"] = "풀지 못함"
+    except Exception as e:
+        print("[알림] 구독 복구 실패 (곧 다시 시도)", repr(e))
 
 
 def push_keeper():
     # 서버가 켜져 있는 동안 계속 도는 일꾼
     KEEPER["on"] = True
-    try:
-        r = requests.get(PUSH_BACKUP_URL, timeout=10)
-        if r.status_code == 200 and r.text.strip():
-            print("[알림] 보관된 구독 복구:", merge_blob(r.text), "명 · 울곽 퀴즈", len(QSUBS), "대")
-    except Exception as e:
-        print("[알림] 구독 복구 실패", repr(e))
+    restore_from_github()
     RESTORED.set()
     n = 0
     while True:
         try:
+            if not BACKUP["ok"] and n % 3 == 2:
+                restore_from_github()
             meal_push_tick()
             if SELF_URL and n % 10 == 0:
                 requests.get(SELF_URL + "/status", timeout=20)   # 15분 동안 아무도 안 쓰면 잠드는 것을 막음
         except Exception as e:
             print("[알림] 일꾼 오류", repr(e))
         n += 1
-        time.sleep(60)
+        time.sleep(61 - time.time() % 60)   # 매분 1초 무렵에 깨어남 (7:00:01 에 보내도록)
+
+
+def handoff():
+    # 서버가 꺼질 때(새 배포·재시작) 지금 묶음을 새 서버에 넘겨줌. 보관 묶음은 한 시간쯤 늦을 수 있어서, 그사이 새로 켠 사람의 구독이 사라지지 않게 함
+    if not (push_on() and SELF_URL):
+        return
+    end = time.time() + 22   # Render 는 30초 뒤에 강제로 끄므로 그 안에 끝냄
+    while TICK["sending"] and time.time() < end - 16:   # 보내는 중이던 알림은 조금 기다려 마저 보냄
+        time.sleep(0.5)
+    with PUSH_LOCK:
+        if not SUBS and not QSUBS and not GONE:
+            return
+        text = "handoff\n" + fernet().encrypt(push_state().encode()).decode() + "\n"
+    while time.time() < end - 1:
+        try:
+            r = requests.post(SELF_URL + "/api/push/restore?from=" + INSTANCE, data=text.encode(),
+                              headers={"Content-Type": "text/plain"}, timeout=min(6, end - time.time()))
+            j = r.json() if r.status_code == 200 else {}
+            if j.get("ok") and j.get("me") != INSTANCE:
+                print("[알림] 새 서버에 구독을 넘겨줌:", j.get("subs"), "명")
+                return
+        except Exception:
+            pass
+        time.sleep(1.5)
+    print("[알림] 새 서버에 구독을 넘겨주지 못함 (보관 묶음에서 복구됨)")
 
 
 @app.route("/sw.js", methods=["GET"])
@@ -1403,47 +1655,102 @@ def push_key():
 
 @app.route("/api/push/subscribe", methods=["POST"])
 def push_subscribe():
+    # 앱 화면이 열릴 때마다(그리고 새로 구독할 때) 부름. fresh = 방금 새로 만든 구독, hello = 사용자가 직접 켬(확인 알림을 보냄)
     s = request.get_json(silent=True) or {}
-    if not push_on() or not valid_sub(s) or (len(SUBS) >= 3000 and s["endpoint"] not in SUBS):
+    if not push_on() or not valid_sub(s):
         return jsonify({"ok": False}), 400
-    new = s["endpoint"] not in SUBS
-    SUBS[s["endpoint"]] = clean_sub(s)
+    ep, now = s["endpoint"], int(time.time())
+    eid = ep_id(ep)
+    fresh = bool(s.get("fresh") or s.get("hello"))
+    with PUSH_LOCK:
+        if not fresh and eid in GONE:
+            return jsonify({"ok": False, "gone": True})   # 이 기기의 구독은 끝났음 → 화면이 새로 구독함
+        cur = SUBS.get(ep)
+        if cur is None and len(SUBS) >= 3000:
+            return jsonify({"ok": False}), 400
+        if fresh:
+            GONE.pop(eid, None)
+            old = str(s.get("old") or "")
+            if old and old != ep and old in SUBS:   # 브라우저가 구독을 바꿈: 예전 주소는 끝난 것으로
+                SUBS.pop(old, None)
+                GONE[ep_id(old)] = now
+        new = cur is None
+        rec = clean_sub(s, now if (new or fresh or not cur.get("t")) else cur["t"])
+        SUBS[ep] = rec
+        last = last_view(LAST.get(eid))
     if new and s.get("hello"):   # 방금 알림을 켠 사람에게는 잘 켜졌는지 바로 알 수 있게 한 번 보내 줌
-        hello = {"title": "급식 알림이 켜졌어요", "body": "매일 아침 7시, 점심 12시, 저녁 6시에 급식을 알려 드릴게요.", "tag": "hello", "url": "/"}
-        threading.Thread(target=send_push, args=(clean_sub(s), hello), daemon=True).start()
-    return jsonify({"ok": True})
+        hello = {"title": "급식 알림이 켜졌어요", "body": "매일 아침 7시, 점심 12시, 저녁 6시에 급식을 알려 드릴게요.", "tag": "hello", "url": "/#meal"}
+        threading.Thread(target=send_push, args=(rec, hello), daemon=True).start()
+    out = {"ok": True, "known": not new}
+    if last:
+        out["last"] = last
+    return jsonify(out)
 
 
 @app.route("/api/push/unsubscribe", methods=["POST"])
 def push_unsubscribe():
     s = request.get_json(silent=True) or {}
-    SUBS.pop(s.get("endpoint", ""), None)
+    ep = str(s.get("endpoint") or "")
+    if ep.startswith("https://") and len(ep) < 1000:
+        forget(ep)
     return jsonify({"ok": True})
 
 
 @app.route("/api/push/test", methods=["POST"])
 def push_test():
     s = request.get_json(silent=True) or {}
-    sub = SUBS.get(s.get("endpoint", ""))
+    ep = str(s.get("endpoint") or "")
+    with PUSH_LOCK:
+        sub = SUBS.get(ep)
+        gone = bool(ep) and ep_id(ep) in GONE
     if not push_on() or not sub:
-        return jsonify({"ok": False}), 400
-    ok = send_push(sub, {"title": "급식 알림이 켜졌어요", "body": "매일 아침 7시, 점심 12시, 저녁 6시에 급식을 알려 드릴게요.", "tag": "test", "url": "/"})
-    return jsonify({"ok": ok})
+        return jsonify({"ok": False, "gone": gone}), (200 if gone else 400)
+    if not quiz_rate("m:" + ep, 10):
+        return jsonify({"ok": False, "why": "잠시 뒤에 다시"}), 429
+    r = send_push(sub, {"title": "급식 알림 시험", "body": "이 기기로 급식 알림이 잘 와요. 매일 아침 7시, 점심 12시, 저녁 6시에 알려 드릴게요.", "tag": "test", "url": "/#meal"})
+    return jsonify({"ok": r == "ok", "gone": r == "gone"})
+
+
+@app.route("/api/push/ack", methods=["POST"])
+def push_ack():
+    # 서비스 워커가 끼니 알림을 받으면 알려 줌 → 기기까지 도착한 수를 셈 (상태 확인용)
+    d = request.get_json(silent=True) or {}
+    ep, k = str(d.get("endpoint") or ""), str(d.get("k") or "")
+    if ep and MEAL_KEY.match(k):
+        with PUSH_LOCK:
+            last = LAST.get(ep_id(ep))
+            if last and last["k"] == k and not last["a"]:
+                last["a"] = int(time.time())
+                st = next((x for x in SLOTS if x["k"] == k), None)
+                if st:
+                    st["seen"] += 1
+    return "", 204
 
 
 @app.route("/api/push/status", methods=["GET"])
 def push_status():
-    return jsonify({"on": push_on(), "subs": len(SUBS), "sent": sorted(SENT), "quiz": len(QSUBS), "qsent": len(QSENT),
-                    "now": datetime.now(KST).strftime("%m-%d %H:%M:%S"), "log": PUSH_LOG[-30:]})
+    with PUSH_LOCK:
+        svc = {}
+        for ep in SUBS:
+            host = ep.split("/")[2]
+            svc[host] = svc.get(host, 0) + 1
+        out = {"on": push_on(), "now": datetime.now(KST).strftime("%m-%d %H:%M:%S"), "started": STARTED,
+               "subs": len(SUBS), "services": svc, "gone": len(GONE), "sent": sorted(SENT),
+               "slots": [dict(x) for x in SLOTS[-10:]], "quiz": len(QSUBS), "qsent": len(QSENT),
+               "backup": {"restored": BACKUP["from"] or "아직", "at": BACKUP["at"], "saved": BACKUP["saved"]},
+               "log": PUSH_LOG[-30:]}
+    return jsonify(out), 200, {"Cache-Control": "no-store"}
 
 
 @app.route("/api/push/blob", methods=["GET"])
 def push_blob():
-    if not push_on():
+    # GitHub Actions 가 받아 가서 보관함. 켜진 뒤 보관 묶음을 아직 못 읽었으면 내주지 않음(일부만 든 묶음으로 보관본을 덮어쓰지 않게)
+    if not push_on() or not BACKUP["ok"]:
         return "", 200, {"Content-Type": "text/plain"}
     with PUSH_LOCK:
         state = push_state()
-        if not SUBS and not SENT and not QSUBS:
+        BACKUP["saved"] = datetime.now(KST).strftime("%m-%d %H:%M:%S")
+        if not SUBS and not SENT and not QSUBS and not GONE:
             return "", 200, {"Content-Type": "text/plain"}
         h = hashlib.sha256(state.encode()).hexdigest()[:16]
         if LAST_BLOB["hash"] != h:
@@ -1454,13 +1761,15 @@ def push_blob():
 
 @app.route("/api/push/restore", methods=["POST"])
 def push_restore():
+    # GitHub Actions(from=actions) 또는 꺼지는 예전 서버(from=그 서버 번호)가 묶음을 돌려줌
     if not push_on():
         return jsonify({"ok": False}), 400
+    src = request.args.get("from", "")[:40]
     try:
-        n = merge_blob(request.get_data(as_text=True))
-    except (InvalidToken, ValueError, IndexError):
+        n = merge_blob(request.get_data(as_text=True), "actions" if src == "actions" else ("예전 서버" if src else "post"))
+    except (InvalidToken, ValueError, IndexError, KeyError, TypeError, AttributeError):
         return jsonify({"ok": False}), 400
-    return jsonify({"ok": True, "subs": n})
+    return jsonify({"ok": True, "subs": n, "me": INSTANCE})
 
 
 @app.route("/cron/meal-push", methods=["GET"])
@@ -1526,10 +1835,7 @@ def quiz_payload(title, body, tag="uq-nag"):
 
 
 def send_jobs(jobs, store):
-    n = 0
-    for sub, payload in jobs:
-        n += send_push(sub, payload, store)
-    print("[퀴즈 알림] 보냄", n, "/", len(jobs))
+    send_batch(jobs, "울곽 퀴즈 알림", store)
 
 
 def quiz_rate(key, sec):
@@ -1587,7 +1893,8 @@ def quiz_subscribe():
         if not old and len(QSUBS) >= 3000:
             return jsonify({"ok": False}), 400
         same = bool(old and old.get("p") == pid)
-        rec = QSUBS[ep] = quiz_rec(s, pid, old.get("t") if same else None)
+        revived = GONE.pop(ep_id(ep), None) is not None   # 끝난 주소로 적혀 있었는데 휴대폰이 다시 이음 → 다시 살아 있는 것으로
+        rec = QSUBS[ep] = quiz_rec(s, pid, old.get("t") if same and not revived else None)
     if d.get("hello") and not same:   # 방금 이은 휴대폰에는 잘 이어졌는지 바로 알 수 있게 한 번 보내 줌
         hello = quiz_payload("울곽 퀴즈 알림이 켜졌어요 🦉", "내일 아침 7시에 만나요! 그날 퀴즈를 안 하면 저녁 6시 30분과 밤 11시에 한 번 더 알려 드려요.", "uq-hello")
         threading.Thread(target=send_push, args=(rec, hello, QSUBS), daemon=True).start()
@@ -1597,8 +1904,9 @@ def quiz_subscribe():
 @app.route("/api/quiz/unsubscribe", methods=["POST"])
 def quiz_unsubscribe():
     d = request.get_json(silent=True) or {}
-    with PUSH_LOCK:
-        QSUBS.pop(str(d.get("endpoint") or ""), None)
+    ep = str(d.get("endpoint") or "")
+    if ep.startswith("https://") and len(ep) < 1000:
+        forget(ep, QSUBS)
     return jsonify({"ok": True})
 
 
@@ -1622,7 +1930,7 @@ def quiz_test():
         return jsonify({"ok": False}), 400
     if not quiz_rate("e:" + rec["endpoint"], 15):
         return jsonify({"ok": False, "why": "잠시 뒤에 다시"}), 429
-    ok = send_push(rec, quiz_payload("울곽 퀴즈 시험 알림 🦉", "이 휴대폰으로 알림이 잘 와요. 누르면 울곽 퀴즈가 열려요.", "uq-test"), QSUBS)
+    ok = send_push(rec, quiz_payload("울곽 퀴즈 시험 알림 🦉", "이 휴대폰으로 알림이 잘 와요. 누르면 울곽 퀴즈가 열려요.", "uq-test"), QSUBS) == "ok"
     return jsonify({"ok": ok})
 
 
@@ -1754,6 +2062,22 @@ def test():
 if __name__ == "__main__":
     if push_on():
         threading.Thread(target=push_keeper, daemon=True).start()
+
+        def bye(sig, frame):
+            # Render 는 새 배포로 넘어갈 때 예전 서버에 SIGTERM 을 보내고 30초 기다림. 그동안 지금 구독 묶음을 새 서버에 넘겨줌
+            if BYE:
+                return
+            BYE.append(1)
+            try:
+                handoff()
+            finally:
+                os._exit(0)
+
+        BYE = []
+        try:
+            signal.signal(signal.SIGTERM, bye)
+        except Exception:
+            pass
     if LINKS_SHEET:
         threading.Thread(target=live_links, daemon=True).start()   # 바로가기 목록을 미리 읽어 둠
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False, threaded=True)
