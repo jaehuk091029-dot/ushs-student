@@ -1,11 +1,12 @@
-# 급식 알림 도우미. 10분마다 앱 서버를 깨워서
+# 급식 알림 도우미. 10분마다(깃허브가 바쁘면 늦어져 보통 한 시간쯤마다) 앱 서버를 깨워서
 #  1) 저장해 둔 알림 구독 묶음(암호화됨)을 서버에 돌려주고
 #  2) 아침 7시, 점심 12시, 저녁 6시가 되었으면 급식 알림을 보내게 하고
-#  3) 새로 생긴 구독을 push-data 가지에 저장한다.
+#  3) 새로 생긴 구독(과 끝난 알림 주소 목록)을 push-data 가지에 저장한다.
+# 매시 정각은 깃허브가 가장 붐벼서 늦어지기 쉬우므로 7분, 17분 … 에 돌게 함
 name: meal-push
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    - cron: "7,17,27,37,47,57 * * * *"
   workflow_dispatch:
 permissions:
   contents: write
@@ -30,7 +31,7 @@ jobs:
           # 서버가 자고 있으면 깨어날 때까지 기다림
           curl -fsS --retry 8 --retry-delay 10 --retry-all-errors -m 60 -o /dev/null "$APP/status"
           if [ -s subs.txt ]; then
-            curl -fsS -m 30 -X POST -H "Content-Type: text/plain" --data-binary @subs.txt "$APP/api/push/restore" || true
+            curl -fsS -m 30 -X POST -H "Content-Type: text/plain" --data-binary @subs.txt "$APP/api/push/restore?from=actions" || true
           fi
           echo; curl -fsS -m 30 "$APP/cron/meal-push" || true
           echo; curl -fsS -m 30 -o new.txt "$APP/api/push/blob" || exit 0
