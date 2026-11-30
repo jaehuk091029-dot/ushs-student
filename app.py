@@ -1809,11 +1809,16 @@ def quiz_wait():
         RESTORED.wait(20)
 
 
-def quiz_text(slot, keep, due, day):
-    """알림 글 (제목, 내용). keep = 어제까지 이어 온 날 수(오늘 하면 keep+1일째), due = 복습할 문제 수"""
+def quiz_text(slot, keep, due, day, shields=None, saved=False):
+    """알림 글 (제목, 내용). keep = 어제까지 이어 온 날 수(오늘 하면 keep+1일째), due = 복습할 문제 수,
+    shields = 남은 연속 기록 실드 수(오늘도 안 하면 밤 12시에 1개가 쓰여 기록을 지킴. 게시판이 안 보냈으면 None), saved = 어제를 실드가 지켜 줬는지"""
     alt = int(day[-2:]) % 2 if day[-2:].isdigit() else 0   # 날마다 조금씩 다른 글
     rv = f" 복습할 문제도 {due}개 있어요." if due else ""
+    sh = shields if isinstance(shields, int) else None
+    left = f" 남은 실드 {sh}개." if sh is not None else ""
     if slot == "am":
+        if keep and saved:
+            return f"🛡️ 실드가 {keep}일 연속 기록을 지켰어요", f"어제는 쉬었지만 실드 1개가 🔥 기록을 지켰어요.{left} 오늘 레슨 하나면 {keep + 1}일째예요."
         if keep:
             return f"🔥 울곽 퀴즈 {keep}일째 이어 가는 중!", f"오늘 레슨 하나면 {keep + 1}일째예요. 듀공이 문제를 준비해 뒀어요 🦉"
         if due:
@@ -1821,12 +1826,16 @@ def quiz_text(slot, keep, due, day):
         return (("좋은 아침이에요! 🦉", "듀공이 오늘의 울곽 퀴즈를 준비했어요. 레슨 하나는 몇 분이면 끝나요."),
                 ("오늘의 울곽 퀴즈가 도착했어요 🦉", "아침에 하나 풀어 두면 하루가 가벼워요. 레슨 하나만 해 볼까요?"))[alt]
     if slot == "pm":
+        if keep and sh:
+            return f"🔥 {keep}일 연속 기록, 오늘은 아직이에요", f"오늘 안 하면 밤 12시에 실드 1개가 쓰여요(남은 실드 {sh}개). 레슨 하나로 실드를 아껴요." + rv
         if keep:
-            return f"🔥 {keep}일 연속 기록이 위험해요!", "오늘은 아직 울곽 퀴즈를 안 했어요. 밤 12시가 지나면 0일로 돌아가요." + rv
+            return f"🔥 {keep}일 연속 기록이 위험해요!", "오늘은 아직 울곽 퀴즈를 안 했어요. 밤 12시가 지나면 0일로 돌아가요." + (" 남은 실드도 없어요." if sh == 0 else "") + rv
         return (("아직 오늘 퀴즈를 안 했어요", "듀공이 하루 종일 기다렸어요 🥺 저녁 먹고 울곽 퀴즈 레슨 하나만 해요." + rv),
                 ("듀공이 기다리고 있어요 🦉", "오늘 울곽 퀴즈를 아직 안 풀었어요. 레슨 하나만 하고 쉬어요." + rv))[alt]
+    if keep and sh:
+        return "⏰ 오늘이 1시간 남았어요", f"지금 레슨 하나면 실드를 아낄 수 있어요. 안 하면 실드 1개가 🔥 {keep}일 기록을 대신 지켜요(남은 실드 {sh}개)."
     if keep:
-        return f"⏰ {keep}일 연속 기록, 1시간 남았어요!", "지금 울곽 퀴즈 레슨 하나면 기록을 지킬 수 있어요. 듀공이 마지막으로 부탁해요 🙏"
+        return f"⏰ {keep}일 연속 기록, 1시간 남았어요!", "지금 울곽 퀴즈 레슨 하나면 기록을 지킬 수 있어요." + (" 실드가 없어서 오늘이 지나면 끊겨요." if sh == 0 else "") + " 듀공이 마지막으로 부탁해요 🙏"
     return "⏰ 오늘이 1시간 남았어요", "자기 전에 울곽 퀴즈 딱 하나만! 오늘 하면 🔥 연속 기록이 시작돼요."
 
 
@@ -1951,7 +1960,8 @@ def quiz_ping():
 
 @app.route("/api/quiz/push", methods=["POST"])
 def quiz_push():
-    # 게시판(울곽 퀴즈)이 알림 시각에 부름: {"slot": "am"|"pm"|"nt", "day": "YYYYMMDD", "list": [{"p": 번호, "k": 이어 온 날 수, "d": 복습할 문제 수}]}
+    # 게시판(울곽 퀴즈)이 알림 시각에 부름: {"slot": "am"|"pm"|"nt", "day": "YYYYMMDD", "list": [{"p": 번호, "k": 이어 온 날 수, "d": 복습할 문제 수, "s": 남은 실드 수, "y": 어제를 실드가 지켜 줬으면 1}]}
+    # s·y 는 게시판 버전 47 부터 (없으면 예전 글)
     if not push_on():
         return jsonify({"ok": False, "why": "알림이 꺼져 있음"}), 503
     quiz_wait()
@@ -1984,7 +1994,11 @@ def quiz_push():
                 keep, due = max(0, min(9999, int(it.get("k") or 0))), max(0, min(999, int(it.get("d") or 0)))
             except (TypeError, ValueError):
                 keep, due = 0, 0
-            title, body = quiz_text(slot, keep, due, day)
+            try:
+                sh = None if it.get("s") is None else max(0, min(99999, int(it.get("s"))))
+            except (TypeError, ValueError):
+                sh = None
+            title, body = quiz_text(slot, keep, due, day, sh, bool(it.get("y")))
             jobs += [(r, quiz_payload(title, body)) for r in devs]
     if jobs:
         threading.Thread(target=send_jobs, args=(jobs, QSUBS), daemon=True).start()
