@@ -5,7 +5,8 @@
 하는 일
   급식(조식·중식·석식), 학사일정 → 나이스(NEIS)에서 자동으로 가져옴
   행사, 동아리, 홍보, 링크(기상곡 신청, 실험실 신청, 학교 위치알리미) · 링크 모음(나이스 학부모서비스 등), 학교 기사 → 아래 설정에 적은 내용으로 안내
-  휴대폰 알림(웹 푸시): 급식 알림(7시·12시·18시), 울곽 퀴즈 알림(게시판의 울곽 퀴즈에서 동의한 사람, /quiz/ 페이지에서 휴대폰을 이음)
+  휴대폰 알림(웹 푸시): 급식 알림(아침 7시·점심 12시·저녁 6시 가운데 기기마다 고른 끼니만. 로그인 없이 누구나),
+                      울곽 퀴즈 알림(게시판의 울곽 퀴즈에서 동의한 사람, /quiz/ 페이지에서 휴대폰을 이음)
 
 올리는 곳:  GitHub 저장소에 app.py, page.py, requirements.txt 를 올리고 Render 또는 Vercel 에 연결
            Render: Build Command = pip install -r requirements.txt / Start Command = python app.py
@@ -282,6 +283,7 @@ CONNECTORS = [
 
 # 3-4. 학교 지도 제작자, 급식 알림 시각
 MAP_BY = "지도 제작: ADEUS"
+#      앱에서 기기마다 이 가운데 받을 끼니를 고름(예: 선생님은 점심만, 3학년 2학기는 아침·점심만). 고른 적이 없는 기기는 모두 받음
 PUSH_SLOTS = [  # (급식 코드, 이름, 알림 보내기 시작 시각, 이 시각이 지나면 그 끼니 알림은 안 보냄)
     ("1", "아침", 7.0, 7.75),
     ("2", "점심", 12.0, 12.75),
@@ -1074,11 +1076,9 @@ def one_link(l):
 # ---------- 급식 알림 안내 ----------
 
 def noti():
-    times = " · ".join(s[1] + " " + str(int(s[2])) + "시" for s in PUSH_SLOTS)
-    desc = ("매일 " + times + "에 그 끼니 급식을 휴대폰 알림으로 보내 드려요.\n"
-            "아래 버튼으로 앱을 열고 '급식 알림 받기'를 한 번만 누르면 돼요. 카톡 안에서 열리면 '크롬으로 열기'(아이폰은 '사파리로 열기')를 먼저 눌러 주세요.\n"
-            "아이폰은 '홈 화면에 추가'를 한 뒤 그 앱에서 눌러 주세요.\n"
-            "알림이 안 오면 앱의 '알림이 안 와요?'를 눌러 보세요.")
+    desc = (pick_text(MEAL_ALL) + " 가운데 고른 끼니만 휴대폰 알림으로 보내 드려요(예: 점심만). 로그인 없이 누구나 받을 수 있어요.\n"
+            "아래 버튼으로 앱을 열고 끼니를 고른 뒤 '급식 알림 받기'를 누르면 돼요. 카톡 안에서 열리면 '크롬으로 열기'(아이폰은 '사파리로 열기')를 먼저 눌러 주세요.\n"
+            "아이폰은 '홈 화면에 추가'를 한 뒤 그 앱에서 눌러 주세요.")
     return reply([{"textCard": card("🔔 급식 알림 받기", desc, [link_button("알림 켜러 가기", APP_URL + "/#meal")])}])
 
 
@@ -1241,9 +1241,12 @@ def api_info():
 # 잠들지 않도록 10분마다 자기 주소를 한 번씩 부르며, 매분 시작 무렵 시계를 보고 7시·12시·18시가 되면 직접 알림을 보냄.
 # 알림 주소가 끝나면(404·410: 브라우저에서 알림을 끄거나 지움) '끝난 주소'로 적어 두어, 보관 묶음에서 되살아나 계속 실패하는 일이 없게 함.
 # 앱 화면은 열 때마다 자기 구독을 서버에 다시 알려 주고, 끝난 주소라는 답을 받으면 스스로 새로 구독함(아이폰은 버튼 한 번).
+# 받을 끼니는 기기마다 고름(로그인 없이 그 기기의 구독에 적어 둠): 구독 기록의 m = "2"(점심만), "12"(아침·점심) …, 없으면 모든 끼니.
+# 고른 것(m)과 고른 때(mt)는 보관 묶음에도 같이 들어가서 서버가 다시 켜져도 남고, 두 묶음을 합칠 때는 나중에 고른 것이 이김.
+# 알림 시각이 되면 그 끼니를 고른 기기 모두에 한꺼번에(SEND_WORKERS 대씩 동시에) 보냄. 메뉴는 몇 분 전에 미리 받아 둠.
 # 알림 열쇠는 NEIS_KEY 에서 만들어 따로 넣을 것이 없음.
 
-SUBS = {}        # endpoint -> {"endpoint", "keys", "t": 이 구독이 살아 있다고 마지막으로 확인한 때(초)}
+SUBS = {}        # endpoint -> {"endpoint", "keys", "t": 이 구독이 살아 있다고 마지막으로 확인한 때(초), "m": 고른 끼니, "mt": 고른 때(초)}
 SENT = {}        # "날짜-끼니" -> True (같은 알림을 두 번 보내지 않기 위함)
 GONE = {}        # 끝난 알림 주소의 해시 -> 끝난 때(초). 보관 묶음에서 되살아나지 않게 함 (GONE_DAYS 일이 지나면 잊음)
 LAST = {}        # 알림 주소의 해시 -> 그 기기에 마지막으로 보낸 끼니 알림 {"k", "w", "s", "r", "a"} (메모리에만 둠. 앱의 '마지막 알림' 표시용)
@@ -1264,6 +1267,12 @@ GONE_DAYS = 45            # 끝난 주소를 기억하는 날 수
 MEAL_TTL = 2 * 3600       # 휴대폰이 꺼져 있다가 2시간 안에 켜지면 그때라도 받음 (그보다 늦은 끼니 알림은 버림)
 RETRY_WAITS = (15, 60)    # 알림 서비스가 잠깐 안 될 때(시간 초과·429·5xx) 다시 보내기 전에 기다리는 초
 MEAL_KEY = re.compile(r"^\d{8}-\d$")
+MEAL_ALL = "".join(s[0] for s in PUSH_SLOTS)   # "123". 끼니를 고른 적이 없는 기기는 모든 끼니를 받음
+MAX_SUBS = 3000           # 급식 알림을 받을 수 있는 기기 수 (학교 전체 인원의 몇 배)
+SEND_WORKERS = 16         # 한꺼번에 보내는 기기 수. 알림 서비스에 넘기는 일만 하므로 많을수록 모두에게 거의 동시에 감
+PRE_MIN = 5               # 알림 몇 분 전부터 그 끼니 메뉴를 미리 받아 둘지 (정각에는 전국의 급식 알림이 몰려 나이스가 느려지기 쉬움)
+PRE = {}         # "날짜-끼니" -> (받은 때, 메뉴 목록 또는 급식이 없으면 None): 미리 받아 둔 메뉴
+REJECT = {}      # 알림 서비스 주소가 PUSH_HOSTS 에 없어서 받지 못한 구독: 서비스 이름 -> 횟수 (새 브라우저를 PUSH_HOSTS 에 더할지 볼 때)
 
 
 def push_on():
@@ -1313,21 +1322,75 @@ def push_session():
     return s
 
 
+def push_service_ok(host):
+    return any(host == h or host.endswith(h) for h in PUSH_HOSTS)
+
+
 def valid_sub(s):
     try:
         ep = s["endpoint"]
         host = ep.split("/")[2]
-        ok_host = any(host == h or host.endswith(h) for h in PUSH_HOSTS)
-        return ep.startswith("https://") and ok_host and len(ep) < 1000 and len(s["keys"]["p256dh"]) < 200 and len(s["keys"]["auth"]) < 100
+        return ep.startswith("https://") and push_service_ok(host) and len(ep) < 1000 and len(s["keys"]["p256dh"]) < 200 and len(s["keys"]["auth"]) < 100
     except Exception:
         return False
 
 
+def unknown_service(s):
+    """구독을 받지 못한 까닭이 '목록에 없는 알림 서비스'이면 그 서비스 이름(예: 어떤 브라우저의 알림 서버), 아니면 "" """
+    try:
+        ep = str(s.get("endpoint") or "")
+        host = (urlparse(ep).hostname or "")[:80]
+    except Exception:
+        return ""
+    if not ep.startswith("https://") or not host or push_service_ok(host):
+        return ""
+    with PUSH_LOCK:
+        if host in REJECT or len(REJECT) < 50:
+            REJECT[host] = REJECT.get(host, 0) + 1
+    return host
+
+
 def clean_sub(s, t=None):
     r = {"endpoint": s["endpoint"], "keys": {"p256dh": s["keys"]["p256dh"], "auth": s["keys"]["auth"]}}
-    if t:
-        r["t"] = int(t)
+    if num(t):
+        r["t"] = num(t)
     return r
+
+
+def num(v):
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def pick_of(v):
+    """기기가 고른 끼니를 정리함: 급식 코드(1 아침 · 2 점심 · 3 저녁)를 차례대로 담은 글자("2", "12" …). 잘못되었거나 비었으면 None"""
+    if not isinstance(v, str) or not 0 < len(v) <= 10 or any(c not in MEAL_ALL for c in v):
+        return None
+    return "".join(c for c in MEAL_ALL if c in v)
+
+
+def pick_get(rec):
+    # 이 기기가 받을 끼니 (고른 적이 없으면 모든 끼니)
+    return pick_of(rec.get("m")) or MEAL_ALL
+
+
+def copy_pick(dst, src):
+    # src 에 적힌 끼니 고르기(m, 고른 때 mt)를 dst 로 옮김. 고른 적이 없으면 그대로 둠
+    m = pick_of(src.get("m"))
+    if m:
+        dst["m"], dst["mt"] = m, num(src.get("mt"))
+
+
+def hour_text(h):
+    hh, mm = int(h), int(round((h - int(h)) * 60))
+    return str(hh - 12 if hh > 12 else hh) + "시" + (f" {mm}분" if mm else "")
+
+
+def pick_text(m, sep=" · "):
+    """고른 끼니와 시각을 글로: "아침 7시 · 점심 12시" """
+    return sep.join(s[1] + " " + hour_text(s[2]) for s in PUSH_SLOTS if s[0] in m)
 
 
 def ep_id(ep):
@@ -1337,7 +1400,7 @@ def ep_id(ep):
 def is_gone(ep, t=0):
     # 끝난 주소로 적힌 뒤에 다시 살아 있다고 확인된 적이 없으면 True
     g = GONE.get(ep_id(ep))
-    return g is not None and g >= int(t or 0)
+    return g is not None and g >= num(t)
 
 
 def forget(ep, store=None):
@@ -1381,8 +1444,9 @@ def note_last(eid, payload, result):
     k = str(payload.get("k") or "")
     if not MEAL_KEY.match(k):
         return
+    now = time.time()
     with PUSH_LOCK:
-        LAST[eid] = {"k": k, "w": payload.get("w", ""), "s": int(time.time()), "r": result, "a": 0}
+        LAST[eid] = {"k": k, "w": payload.get("w", ""), "s": int(now), "ts": now, "r": result, "a": 0}
         if len(LAST) > 6000:
             for x in sorted(LAST, key=lambda x: LAST[x]["s"])[:1000]:
                 del LAST[x]
@@ -1430,9 +1494,11 @@ def send_push(sub, payload, store=None, ttl=3600, topic=None, quiet=False):
 
 
 def send_batch(jobs, label, store=None, ttl=3600, topic=None, stat=None):
-    """여러 기기에 한꺼번에(8대씩 동시에) 보냄. 잠깐 실패한 것은 15초·60초 뒤에 다시 보내 봄"""
+    """여러 기기에 한꺼번에(SEND_WORKERS 대씩 동시에) 보냄. 잠깐 실패한 것은 15초·60초 뒤에 다시 보내 봄.
+    stat 에는 보낸 결과와, 모든 기기를 알림 서비스에 넘기기까지 걸린 초(sec)를 적음 (한 대씩 차례로 보내지 않는다는 확인용)"""
     count = {"ok": 0, "gone": 0, "fail": 0}
     todo = list(jobs)
+    t0 = time.time()
     with PUSH_LOCK:
         TICK["sending"] += 1
     try:
@@ -1441,7 +1507,7 @@ def send_batch(jobs, label, store=None, ttl=3600, topic=None, stat=None):
                 break
             if i:
                 time.sleep(RETRY_WAITS[i - 1])
-            with ThreadPoolExecutor(max_workers=min(8, len(todo))) as ex:
+            with ThreadPoolExecutor(max_workers=min(SEND_WORKERS, len(todo))) as ex:
                 res = list(ex.map(lambda j: send_push(j[0], j[1], store, ttl, topic, quiet=True), todo))
             again = []
             for job, r in zip(todo, res):
@@ -1453,6 +1519,8 @@ def send_batch(jobs, label, store=None, ttl=3600, topic=None, stat=None):
             if stat is not None:
                 with PUSH_LOCK:
                     stat.update(ok=count["ok"], gone=count["gone"], fail=count["fail"] + len(todo))
+                    if not i:
+                        stat["sec"] = round(time.time() - t0, 2)
         count["fail"] += len(todo)
     finally:
         with PUSH_LOCK:
@@ -1486,10 +1554,16 @@ def merge_blob(text, source=""):
                 continue
             cur = SUBS.get(s["endpoint"])
             if cur is None:
-                if len(SUBS) < 3000:
-                    SUBS[s["endpoint"]] = clean_sub(s, s.get("t"))
-            elif int(s.get("t") or 0) > int(cur.get("t") or 0):
-                cur["t"] = int(s["t"])
+                if len(SUBS) < MAX_SUBS:
+                    rec = clean_sub(s, s.get("t"))
+                    copy_pick(rec, s)
+                    SUBS[s["endpoint"]] = rec
+                continue
+            if num(s.get("t")) > num(cur.get("t")):
+                cur["t"] = num(s["t"])
+            # 끼니 고르기: 지금 것이 고른 적이 없거나, 묶음 쪽이 나중에 고른 것이면 묶음 것으로 (서버가 바뀌는 사이에 고친 것이 사라지지 않게)
+            if pick_of(s.get("m")) and (not pick_of(cur.get("m")) or num(s.get("mt")) > num(cur.get("mt"))):
+                copy_pick(cur, s)
         for k in data.get("sent", []):
             SENT[str(k)] = True
         for s in data.get("quiz", []):   # 울곽 퀴즈 알림. 지금 서버에 있는 것(새로 이은 번호)이 보관된 것보다 앞섬
@@ -1521,8 +1595,40 @@ def meal_menu(day, code):
     raise RuntimeError("나이스 " + (res or "응답 이상"))
 
 
+def wants(code):
+    # 이 끼니(급식 코드)를 고른 기기들 (PUSH_LOCK 안에서 부를 것)
+    return [s for s in SUBS.values() if code in pick_get(s)]
+
+
+def meal_prefetch(now=None):
+    # 알림 PRE_MIN 분 전부터 그 끼니 메뉴를 미리 받아 둠. 정각에는 받아 둔 메뉴로 곧바로 보냄
+    # (받아 둔 것이 없거나 '급식 없음'이었으면 정각에 나이스에 다시 물어봄)
+    now = now or datetime.now(KST)
+    mins = now.hour * 60 + now.minute
+    slot = next((s for s in PUSH_SLOTS if round(s[2] * 60) - PRE_MIN <= mins < round(s[2] * 60)), None)
+    if not slot:
+        return None
+    day = now.strftime("%Y%m%d")
+    key = day + "-" + slot[0]
+    with PUSH_LOCK:
+        hit = PRE.get(key)
+        if SENT.get(key) or (hit and (hit[1] or time.time() - hit[0] < 150)) or not wants(slot[0]):
+            return None
+    try:
+        menu = meal_menu(day, slot[0])
+    except Exception as e:
+        print("[알림] 메뉴 미리 받기 실패 (정각에 다시 물어봄)", repr(e))
+        return None
+    with PUSH_LOCK:
+        for k in [k for k in PRE if not k.startswith(day)]:
+            del PRE[k]
+        PRE[key] = (time.time(), menu)
+    return menu
+
+
 def meal_push_tick(now=None):
-    # 지금이 알림 시간이면 그 끼니 급식을 한 번만 보냄. 구독자가 없거나 급식 조회에 실패하면 다음 1분에 다시 시도함
+    # 지금이 알림 시간이면 그 끼니를 고른 기기 모두에 그 끼니 급식을 한 번만 보냄.
+    # 받을 기기가 없거나 급식 조회에 실패하면 다음 1분에 다시 시도함
     now = now or datetime.now(KST)
     h = now.hour + now.minute / 60
     slot = next((s for s in PUSH_SLOTS if s[2] <= h < s[3]), None)
@@ -1533,8 +1639,8 @@ def meal_push_tick(now=None):
     with PUSH_LOCK:
         if SENT.get(key):
             return {"ok": True, "sent": 0, "why": "이미 보냄"}
-        if not SUBS:
-            return {"ok": True, "sent": 0, "why": "구독자 없음"}
+        if not wants(slot[0]):
+            return {"ok": True, "sent": 0, "why": "이 끼니를 고른 기기 없음"}
         if TICK["busy"]:
             return {"ok": True, "sent": 0, "why": "보내는 중"}
         if not BACKUP["ok"] and h < slot[2] + 0.34:
@@ -1544,12 +1650,16 @@ def meal_push_tick(now=None):
         if time.time() - TICK["neis"] < 40:
             return {"ok": True, "sent": 0, "why": "잠시 뒤 다시"}
         TICK["busy"], TICK["neis"] = True, time.time()
+        pre = PRE.get(key)
     try:
-        try:
-            menu = meal_menu(day, slot[0])
-        except Exception as e:
-            print("[알림] 급식 조회 실패", repr(e))
-            return {"ok": False, "why": "급식 조회 실패"}
+        if pre and pre[1] and time.time() - pre[0] < 20 * 60:
+            menu = pre[1]   # 몇 분 전에 미리 받아 둔 메뉴
+        else:
+            try:
+                menu = meal_menu(day, slot[0])
+            except Exception as e:
+                print("[알림] 급식 조회 실패", repr(e))
+                return {"ok": False, "why": "급식 조회 실패"}
         with PUSH_LOCK:
             if SENT.get(key):
                 return {"ok": True, "sent": 0, "why": "이미 보냄"}
@@ -1562,7 +1672,7 @@ def meal_push_tick(now=None):
                 del SLOTS[:-12]
                 return {"ok": True, "sent": 0, "why": "급식 없음"}
             SENT[key] = True
-            targets = list(SUBS.values())
+            targets = wants(slot[0])   # 이 끼니를 고른 기기만 (나이스를 묻는 사이에 바뀐 것까지 반영)
             stat = {"k": key, "n": slot[1], "at": now.strftime("%m-%d %H:%M:%S"), "to": len(targets), "ok": 0, "gone": 0, "fail": 0, "seen": 0}
             SLOTS.append(stat)
             del SLOTS[:-12]
@@ -1605,6 +1715,10 @@ def push_keeper():
     n = 0
     while True:
         try:
+            meal_prefetch()
+        except Exception as e:
+            print("[알림] 메뉴 미리 받기 오류", repr(e))
+        try:
             if not BACKUP["ok"] and n % 3 == 2:
                 restore_from_github()
             meal_push_tick()
@@ -1641,6 +1755,12 @@ def handoff():
     print("[알림] 새 서버에 구독을 넘겨주지 못함 (보관 묶음에서 복구됨)")
 
 
+def json_body():
+    # 보낸 JSON 이 객체가 아니면(목록·글자 등) 빈 것으로 봄
+    d = request.get_json(silent=True)
+    return d if isinstance(d, dict) else {}
+
+
 @app.route("/sw.js", methods=["GET"])
 def sw():
     return SW, 200, {"Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-cache"}
@@ -1650,38 +1770,51 @@ def sw():
 def push_key():
     if not push_on():
         return jsonify({"on": False})
-    return jsonify({"on": True, "key": vapid_keys()[1], "slots": [[s[1], s[2]] for s in PUSH_SLOTS]})
+    return jsonify({"on": True, "key": vapid_keys()[1], "slots": [[s[1], s[2]] for s in PUSH_SLOTS],
+                    "meals": [{"c": s[0], "n": s[1], "t": hour_text(s[2])} for s in PUSH_SLOTS]})
 
 
 @app.route("/api/push/subscribe", methods=["POST"])
 def push_subscribe():
     # 앱 화면이 열릴 때마다(그리고 새로 구독할 때) 부름. fresh = 방금 새로 만든 구독, hello = 사용자가 직접 켬(확인 알림을 보냄)
-    s = request.get_json(silent=True) or {}
+    # m = 이 기기에서 고른 끼니("12" 등), set = 사용자가 끼니를 바꿨으니 서버에 적힌 것을 m 으로 바꾸라는 뜻.
+    # set 이 없으면 서버에 적힌 것을 그대로 두고 돌려줌(화면이 그것을 이 기기의 값으로 삼음). 단 서버에 고른 것이 없으면 m 을 적음
+    s = json_body()
     if not push_on() or not valid_sub(s):
-        return jsonify({"ok": False}), 400
+        bad = unknown_service(s)
+        return jsonify({"ok": False, "why": "service"} if bad else {"ok": False}), 400
     ep, now = s["endpoint"], int(time.time())
     eid = ep_id(ep)
     fresh = bool(s.get("fresh") or s.get("hello"))
+    want = pick_of(s.get("m"))
     with PUSH_LOCK:
         if not fresh and eid in GONE:
             return jsonify({"ok": False, "gone": True})   # 이 기기의 구독은 끝났음 → 화면이 새로 구독함
         cur = SUBS.get(ep)
-        if cur is None and len(SUBS) >= 3000:
-            return jsonify({"ok": False}), 400
+        if cur is None and len(SUBS) >= MAX_SUBS:
+            return jsonify({"ok": False, "full": True}), 400
+        prev = None
         if fresh:
             GONE.pop(eid, None)
             old = str(s.get("old") or "")
             if old and old != ep and old in SUBS:   # 브라우저가 구독을 바꿈: 예전 주소는 끝난 것으로
-                SUBS.pop(old, None)
+                prev = SUBS.pop(old)
                 GONE[ep_id(old)] = now
         new = cur is None
         rec = clean_sub(s, now if (new or fresh or not cur.get("t")) else cur["t"])
+        if want and (s.get("set") or new or not pick_of(cur.get("m"))):
+            rec["m"], rec["mt"] = want, now      # 이 기기에서 고른 끼니
+        elif not new:
+            copy_pick(rec, cur)                  # 서버에 적힌 것을 그대로
+        elif prev is not None:
+            copy_pick(rec, prev)                 # 브라우저가 구독을 바꿈(서비스 워커가 알려 줌): 예전 구독에서 고른 끼니를 이어받음
         SUBS[ep] = rec
         last = last_view(LAST.get(eid))
+    m = pick_get(rec)
     if new and s.get("hello"):   # 방금 알림을 켠 사람에게는 잘 켜졌는지 바로 알 수 있게 한 번 보내 줌
-        hello = {"title": "급식 알림이 켜졌어요", "body": "매일 아침 7시, 점심 12시, 저녁 6시에 급식을 알려 드릴게요.", "tag": "hello", "url": "/#meal"}
+        hello = {"title": "급식 알림이 켜졌어요", "body": "급식이 있는 날 " + pick_text(m, ", ") + "에 알려 드릴게요.", "tag": "hello", "url": "/#meal"}
         threading.Thread(target=send_push, args=(rec, hello), daemon=True).start()
-    out = {"ok": True, "known": not new}
+    out = {"ok": True, "known": not new, "m": m}
     if last:
         out["last"] = last
     return jsonify(out)
@@ -1689,7 +1822,7 @@ def push_subscribe():
 
 @app.route("/api/push/unsubscribe", methods=["POST"])
 def push_unsubscribe():
-    s = request.get_json(silent=True) or {}
+    s = json_body()
     ep = str(s.get("endpoint") or "")
     if ep.startswith("https://") and len(ep) < 1000:
         forget(ep)
@@ -1698,7 +1831,7 @@ def push_unsubscribe():
 
 @app.route("/api/push/test", methods=["POST"])
 def push_test():
-    s = request.get_json(silent=True) or {}
+    s = json_body()
     ep = str(s.get("endpoint") or "")
     with PUSH_LOCK:
         sub = SUBS.get(ep)
@@ -1707,38 +1840,57 @@ def push_test():
         return jsonify({"ok": False, "gone": gone}), (200 if gone else 400)
     if not quiz_rate("m:" + ep, 10):
         return jsonify({"ok": False, "why": "잠시 뒤에 다시"}), 429
-    r = send_push(sub, {"title": "급식 알림 시험", "body": "이 기기로 급식 알림이 잘 와요. 매일 아침 7시, 점심 12시, 저녁 6시에 알려 드릴게요.", "tag": "test", "url": "/#meal"})
+    body = "이 기기로 급식 알림이 잘 와요. 급식이 있는 날 " + pick_text(pick_get(sub), ", ") + "에 알려 드릴게요."
+    r = send_push(sub, {"title": "급식 알림 시험", "body": body, "tag": "test", "url": "/#meal"})
     return jsonify({"ok": r == "ok", "gone": r == "gone"})
 
 
 @app.route("/api/push/ack", methods=["POST"])
 def push_ack():
-    # 서비스 워커가 끼니 알림을 받으면 알려 줌 → 기기까지 도착한 수를 셈 (상태 확인용)
-    d = request.get_json(silent=True) or {}
+    # 서비스 워커가 끼니 알림을 받으면 알려 줌 → 기기까지 도착한 수와, 알림 서비스에 넘긴 뒤 기기에 닿기까지 걸린 초(lat)를 셈 (상태 확인용)
+    d = json_body()
     ep, k = str(d.get("endpoint") or ""), str(d.get("k") or "")
     if ep and MEAL_KEY.match(k):
+        now = time.time()
         with PUSH_LOCK:
             last = LAST.get(ep_id(ep))
             if last and last["k"] == k and not last["a"]:
-                last["a"] = int(time.time())
+                last["a"] = int(now)
                 st = next((x for x in SLOTS if x["k"] == k), None)
                 if st:
                     st["seen"] += 1
+                    lat = st.setdefault("lat", [])
+                    if last.get("ts") and len(lat) < 500:
+                        lat.append(round(max(0.0, now - last["ts"]), 1))
     return "", 204
 
 
 @app.route("/api/push/status", methods=["GET"])
 def push_status():
     with PUSH_LOCK:
-        svc = {}
-        for ep in SUBS:
+        svc, meals, picks = {}, {s[1]: 0 for s in PUSH_SLOTS}, {}
+        for ep, rec in SUBS.items():
             host = ep.split("/")[2]
             svc[host] = svc.get(host, 0) + 1
+            m = pick_get(rec)
+            name = "·".join(s[1] for s in PUSH_SLOTS if s[0] in m)
+            picks[name] = picks.get(name, 0) + 1
+            for s in PUSH_SLOTS:
+                if s[0] in m:
+                    meals[s[1]] += 1
+        slots = []
+        for x in SLOTS[-10:]:
+            y = dict(x)
+            if y.get("lat"):
+                y["lat"] = sorted(y["lat"])   # 기기마다 알림 서비스에 넘긴 뒤 닿기까지 걸린 초 (작은 것부터)
+            slots.append(y)
         out = {"on": push_on(), "now": datetime.now(KST).strftime("%m-%d %H:%M:%S"), "started": STARTED,
-               "subs": len(SUBS), "services": svc, "gone": len(GONE), "sent": sorted(SENT),
-               "slots": [dict(x) for x in SLOTS[-10:]], "quiz": len(QSUBS), "qsent": len(QSENT),
+               "subs": len(SUBS), "meals": meals, "picks": picks, "services": svc, "gone": len(GONE), "sent": sorted(SENT),
+               "slots": slots, "quiz": len(QSUBS), "qsent": len(QSENT),
                "backup": {"restored": BACKUP["from"] or "아직", "at": BACKUP["at"], "saved": BACKUP["saved"]},
                "log": PUSH_LOG[-30:]}
+        if REJECT:
+            out["rejected"] = dict(REJECT)   # 목록에 없는 알림 서비스라 받지 못한 구독 (브라우저 종류 확인용)
     return jsonify(out), 200, {"Cache-Control": "no-store"}
 
 
