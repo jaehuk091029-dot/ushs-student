@@ -63,6 +63,11 @@ button{font:inherit; cursor:pointer}
 .noti button.on{background:#2b2520; color:#fff; border-color:#2b2520}
 .noti button.nhelp{background:none; border:0; color:#fff; padding:0; font-size:13.5px; font-weight:400; text-decoration:underline}
 .noti button:disabled{opacity:.6; cursor:default}
+.noti .npick{flex-basis:100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:2px}
+.noti .npick .cap{flex-basis:100%; font-size:13.5px; color:#e6dfd6}
+.noti .npick button{flex:1 1 0; min-width:0; max-width:132px; background:none; color:#fff; border:1px solid #b9afa3; padding:6px 4px; white-space:nowrap}
+.noti .npick button[aria-pressed="true"]{background:#fff; color:#2b2520; border-color:#fff}
+.noti .npick button[aria-pressed="true"]:before{content:"✓ "}
 .today{display:none; margin-top:10px; background:none; border:0; color:#fff; font-size:14px; text-decoration:underline; padding:0}
 .today.on{display:inline-block}
 
@@ -201,7 +206,7 @@ footer a{text-decoration:underline}
     <button class="nav" id="next" aria-label="다음 날">▶</button>
   </div>
   <button class="today" id="today">지금 급식으로 돌아가기</button>
-  <div class="noti" id="noti" hidden><button id="nbtn"></button><button id="ntest" hidden>알림 시험해 보기</button><button id="nopen" hidden></button><button id="ninst" hidden>홈 화면에 앱 설치</button><span id="nmsg"></span><button class="nhelp" id="nhelp" hidden>알림이 안 와요?</button><ol id="nsteps" hidden></ol><ol id="nhelpbox" hidden></ol></div>
+  <div class="noti" id="noti" hidden><div class="npick" id="npick" role="group" aria-labelledby="npcap" hidden><span class="cap" id="npcap">알림 받을 끼니 고르기</span></div><button id="nbtn"></button><button id="ntest" hidden>알림 시험해 보기</button><button id="nopen" hidden></button><button id="ninst" hidden>홈 화면에 앱 설치</button><span id="nmsg"></span><button class="nhelp" id="nhelp" hidden>알림이 안 와요?</button><ol id="nsteps" hidden></ol><ol id="nhelpbox" hidden></ol></div>
 </div></div>
 
 <div class="wrap body">
@@ -592,13 +597,33 @@ footer a{text-decoration:underline}
   // ----- 급식 알림 -----
   // 이 기기의 구독을 열 때마다 서버에 다시 알려 줌(서버가 다시 켜져도 살아 있게). 서버가 '끝난 주소'라고 답하면
   // (브라우저가 구독을 지웠거나 바꾼 경우) 스스로 새로 구독함. 아이폰은 사용자가 누를 때만 구독할 수 있어서 버튼을 보여 줌
+  // 받을 끼니(아침·점심·저녁)는 기기마다 고름(로그인 없음): 이 기기에 적어 두고(PICK) 서버의 구독 기록에도 같이 적음.
+  // 고친 것을 아직 서버에 못 적었으면 DIRTY 가 남아 있어서, 다음에 서버와 닿을 때(앱을 다시 열거나 인터넷이 다시 이어질 때) 마저 적음.
+  // 서버에 보내는 것은 keep() 하나로만, 앞의 것이 끝난 뒤에 다음 것을 보냄(나중에 고친 것이 먼저 고친 것에 덮이지 않게).
   var pushKey = "", swReg = null, curSub = null, WANT = "ushs-meal-push", waitTest = null, lastCheck = 0;
+  var PICK = "ushs-meal-pick", DIRTY = "ushs-meal-pick-dirty", pickSeq = 0, saveT = null, line = Promise.resolve();
+  var testAt = 0, gotTest = 0, sentTest = false;
+  var MEALS = [{c: "1", n: "아침", t: "7시"}, {c: "2", n: "점심", t: "12시"}, {c: "3", n: "저녁", t: "6시"}];
   var UA = navigator.userAgent, IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
   var SAMSUNG = /SamsungBrowser/i.test(UA), ANDROID = /Android/i.test(UA);
-  var ONMSG = "매일 7시 · 12시 · 18시에 알려 드려요.";
+  var NOSVC = "이 브라우저는 급식 알림을 받을 수 없어요. " + (IOS ? "사파리로" : "크롬이나 삼성 인터넷으로") + " 열어 주세요.";
   function b64u(s){ var p = (s + "===".slice((s.length + 3) % 4)).replace(/-/g, "+").replace(/_/g, "/"), r = atob(p), a = new Uint8Array(r.length); for (var i = 0; i < r.length; i++) a[i] = r.charCodeAt(i); return a; }
   function post(url, body){ return fetch(url, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)}).then(function(r){ return r.json(); }); }
-  function want(v){ try { if (v == null) return localStorage.getItem(WANT); localStorage.setItem(WANT, v); } catch (e) {} return null; }
+  var MEM = {};
+  function ls(k, v){
+    // 이 기기에 적어 두기: ls(k) 읽기, ls(k, 값) 쓰기, ls(k, null) 지우기.
+    // 사생활 보호 모드 등에서 저장소가 막히면 이 화면이 열려 있는 동안만 메모리(MEM)에 둠
+    if (v === undefined){
+      if (k in MEM) return MEM[k];
+      try { return localStorage.getItem(k); } catch (e) { return null; }
+    }
+    try {
+      if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v);
+      delete MEM[k];
+    } catch (e) { MEM[k] = v === null ? null : String(v); }
+    return null;
+  }
+  function want(v){ return ls(WANT, v == null ? undefined : v); }
   function sameKey(sub){
     // 서버 열쇠가 바뀌었으면 예전 구독으로는 알림이 오지 않음
     try {
@@ -611,40 +636,120 @@ footer a{text-decoration:underline}
     return true;
   }
   function lastText(l){ return l && l.w ? " 마지막 알림: " + l.day + " " + l.w + (l.seen ? " (도착)" : "") : ""; }
+
+  // 받을 끼니: "123" 처럼 급식 코드(1 아침 · 2 점심 · 3 저녁)를 차례대로 담은 글자
+  function allPick(){ return MEALS.map(function(m){ return m.c; }).join(""); }
+  function cleanPick(v){ v = String(v || ""); return MEALS.filter(function(m){ return v.indexOf(m.c) >= 0; }).map(function(m){ return m.c; }).join(""); }
+  function pick(){ return cleanPick(ls(PICK)) || allPick(); }
+  function pickText(p){ return MEALS.filter(function(m){ return p.indexOf(m.c) >= 0; }).map(function(m){ return m.n + " " + m.t; }).join(" · "); }
+  function onMsg(){ return "급식이 있는 날 " + pickText(pick()) + "에 알려 드려요."; }
+  function setMeals(list){
+    // 서버 설정(app.py 의 PUSH_SLOTS)에 적힌 끼니 이름과 시각을 따름
+    var ok = Array.isArray(list) && list.length > 0 && list.every(function(m){ return m && /^\w$/.test(String(m.c)) && m.n && m.t; });
+    if (!ok) return;
+    MEALS = list.map(function(m){ return {c: String(m.c), n: String(m.n), t: String(m.t)}; });
+    [].slice.call($("npick").querySelectorAll("button")).forEach(function(b){ b.parentNode.removeChild(b); });
+  }
+  function drawPick(){
+    var box = $("npick"), p = pick();
+    if (!box.querySelector("button")) MEALS.forEach(function(m){
+      var b = el("button", "", m.n + " " + m.t);
+      b.type = "button";
+      b.setAttribute("data-c", m.c);
+      b.onclick = function(){ toggleMeal(m.c); };
+      box.appendChild(b);
+    });
+    [].slice.call(box.querySelectorAll("button")).forEach(function(b){
+      b.setAttribute("aria-pressed", p.indexOf(b.getAttribute("data-c")) >= 0 ? "true" : "false");
+    });
+  }
+  function toggleMeal(c){
+    var p = pick(), next = p.indexOf(c) >= 0 ? p.split(c).join("") : cleanPick(p + c);
+    if (!next){
+      $("nmsg").textContent = curSub ? "끼니를 하나 이상 골라 주세요. 알림을 모두 끄려면 '급식 알림 끄기'를 눌러 주세요." : "끼니를 하나 이상 골라 주세요.";
+      return;
+    }
+    ls(PICK, next); ls(DIRTY, "1"); pickSeq++;
+    drawPick();
+    if (curSub) saveSoon();
+    else $("nmsg").textContent = pickText(next) + "에 받아요. '급식 알림 받기'를 누르면 켜져요.";
+  }
+  function saveSoon(){
+    // 빠르게 여러 번 눌러도 마지막에 고른 것을 한 번만 저장함
+    clearTimeout(saveT);
+    $("nmsg").textContent = "저장하는 중…";
+    saveT = setTimeout(savePick, 600);
+  }
+  function savePick(){
+    clearTimeout(saveT); saveT = null;
+    var sub = curSub;
+    if (!sub || !ls(DIRTY)) return;
+    keep(sub, {}).then(function(r){
+      if (r && r.gone) return heal(sub);
+      if (!r || !r.ok) throw new Error("server");
+      if (!ls(DIRTY) && curSub === sub) $("nmsg").textContent = "저장했어요. " + onMsg();   // 그사이 또 고쳤으면 다음 저장이 알려 줌
+    }).catch(function(){
+      if (curSub === sub) $("nmsg").textContent = "끼니를 저장하지 못했어요. 인터넷이 이어지면 다시 저장할게요.";
+    });
+  }
+
   function notiUI(sub, msg){
     curSub = sub || null;
     $("noti").hidden = false;
+    $("npick").hidden = false;
+    drawPick();
     $("nbtn").hidden = false;
     $("nbtn").textContent = sub ? "급식 알림 끄기" : "급식 알림 받기";
     $("nbtn").className = sub ? "on" : "";
     $("ntest").hidden = !sub;
     $("nhelp").hidden = false;
-    $("nmsg").textContent = msg != null ? msg : (sub ? ONMSG : "아침 7시 · 점심 12시 · 저녁 6시");
+    $("nmsg").textContent = msg != null ? msg : (sub ? onMsg() : "받을 끼니를 고른 뒤 '급식 알림 받기'를 눌러 주세요.");
+    if (sub && ls(DIRTY)) saveSoon();   // 아직 서버에 못 적은 끼니가 있으면 마저 적음
   }
   function blocked(){
     notiUI(null, "이 기기에서 이 사이트의 알림이 차단되어 있어요. 아래 방법으로 허용한 뒤 '급식 알림 받기'를 눌러 주세요.");
     openHelp(true);
   }
   function keep(sub, extra){
-    // 서버에 이 기기의 구독을 알려 줌. 답: {ok, known, last} 또는 {gone: true}
-    var body = sub.toJSON();
-    for (var k in (extra || {})) body[k] = extra[k];
-    return post("/api/push/subscribe", body);
+    // 서버에 이 기기의 구독과 고른 끼니를 알려 줌. 답: {ok, known, m, last} 또는 {gone: true}
+    // set = 이 기기에서 끼니를 고쳤으니 서버 것을 바꾸라는 뜻. 아니면 서버에 적힌 끼니(m)가 이 기기의 값이 됨
+    function run(){
+      var body = sub.toJSON(), mine = pickSeq;
+      for (var k in (extra || {})) body[k] = extra[k];
+      body.m = pick();
+      if (ls(DIRTY) || body.fresh) body.set = 1;
+      return post("/api/push/subscribe", body).then(function(r){
+        if (r && r.ok && r.m && mine === pickSeq){   // 보내는 사이에 또 고치지 않았을 때만
+          var m = cleanPick(r.m);
+          if (m) ls(PICK, m);
+          ls(DIRTY, null);
+          drawPick();
+        }
+        return r;
+      });
+    }
+    var p = line.then(run, run);
+    line = p.catch(function(){});
+    return p;
   }
   function subscribeNew(extra){
     return swReg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(pushKey)}).then(function(s){
       return keep(s, extra).then(function(r){
-        if (!r || !r.ok) throw new Error("server");
+        if (!r || !r.ok){
+          var why = r && r.why === "service" ? "service" : (r && r.full ? "full" : "server");
+          if (why === "service") return s.unsubscribe().catch(function(){}).then(function(){ throw new Error(why); });
+          throw new Error(why);
+        }
         want("on");
         return s;
       });
     });
   }
   function heal(old){
-    // 끊긴 구독을 다시 잇기: 예전 구독을 지우고 새로 구독함 (크롬·삼성 인터넷은 알림이 허용된 상태면 바로 됨)
+    // 끊긴 구독을 다시 잇기: 예전 구독을 지우고 새로 구독함 (크롬·삼성 인터넷은 알림이 허용된 상태면 바로 됨). 고른 끼니는 그대로 이어짐
     return (old ? old.unsubscribe().catch(function(){}) : Promise.resolve()).then(function(){
       if (IOS || Notification.permission !== "granted"){ notiUI(null, "알림 연결이 끊겼어요. '급식 알림 받기'를 한 번 더 눌러 주세요."); return; }
-      return subscribeNew({fresh: 1}).then(function(s){ notiUI(s, "알림 연결이 끊겨 있어서 다시 이었어요. " + ONMSG); });
+      return subscribeNew({fresh: 1}).then(function(s){ notiUI(s, "알림 연결이 끊겨 있어서 다시 이었어요. " + onMsg()); });
     }).catch(function(){ notiUI(null, "알림 연결이 끊겼어요. '급식 알림 받기'를 한 번 더 눌러 주세요."); });
   }
   function check(sub){
@@ -655,9 +760,10 @@ footer a{text-decoration:underline}
         if (want() === "off") return sub.unsubscribe().catch(function(){}).then(function(){ notiUI(null); });
         return heal(sub);
       }
+      if (r && r.why === "service") return sub.unsubscribe().catch(function(){}).then(function(){ notiUI(null, NOSVC); });
       if (r && r.ok === false){ notiUI(sub, "알림 서버에 이 기기를 등록하지 못했어요. '급식 알림 끄기'를 눌렀다가 다시 켜 주세요."); return; }
       want("on");
-      notiUI(sub, r && r.ok ? ONMSG + lastText(r.last) : null);
+      notiUI(sub, r && r.ok ? onMsg() + lastText(r.last) : null);
     }, function(){ notiUI(sub); });
   }
   function helpList(){
@@ -673,6 +779,7 @@ footer a{text-decoration:underline}
       }
       list.push("방해 금지 모드가 켜져 있으면 알림이 소리 없이 와요.");
     }
+    list.push("알림은 모든 기기에 한꺼번에 보내요. 친구보다 늦게 오면 그 휴대폰의 절전 설정 때문인 경우가 많아요.");
     if (curSub) list.push("그래도 안 되면 <b>급식 알림 끄기</b>를 눌렀다가 다시 <b>급식 알림 받기</b>를 눌러 주세요.");
     return list;
   }
@@ -684,30 +791,36 @@ footer a{text-decoration:underline}
     ol.hidden = false;
   }
   $("nhelp").onclick = function(){ openHelp(false); };
+  function testArrived(){
+    clearTimeout(waitTest); waitTest = null;
+    var sec = Math.max(0.1, (gotTest - testAt) / 1000);
+    $("nmsg").textContent = "시험 알림이 이 기기에 " + sec.toFixed(1) + "초 만에 도착했어요. 화면에 알림이 안 보였다면 아래 '알림이 안 와요?'를 확인해 주세요.";
+  }
   function onSwMsg(e){
     var d = e.data || {};
-    if (d.type === "meal-push" && d.tag === "test" && waitTest){
-      clearTimeout(waitTest); waitTest = null;
-      $("nmsg").textContent = "시험 알림이 이 기기에 도착했어요. 화면에 알림이 안 보였다면 아래 '알림이 안 와요?'를 확인해 주세요.";
+    if (d.type === "meal-push" && d.tag === "test" && testAt && !gotTest && Date.now() - testAt < 120000){
+      gotTest = Date.now();
+      if (sentTest) testArrived();   // 서버의 답보다 알림이 먼저 오면, 답을 받은 뒤에 알려 줌
     }
   }
   function initPush(){
     var inapp = /KAKAOTALK|NAVER\(|Instagram|FBAN|FBAV|Line\/|DaumApps|everytimeApp|; wv\)/i.test(UA);
-    function cant(msg){ $("noti").hidden = false; $("nbtn").hidden = true; $("ntest").hidden = true; $("nhelp").hidden = true; $("nmsg").textContent = msg; }
+    var standalone = navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+    function cant(msg){ $("noti").hidden = false; $("npick").hidden = true; $("nbtn").hidden = true; $("ntest").hidden = true; $("nhelp").hidden = true; $("nmsg").textContent = msg; }
     function steps(title, list){
       cant(title);
       var ol = $("nsteps"); ol.textContent = "";
       list.forEach(function(t){ var li = el("li"); li.innerHTML = t; ol.appendChild(li); });
       ol.hidden = false;
     }
-    var standalone = navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
     var here = location.host + location.pathname;
-    if (inapp){
+    // 아이폰의 앱 안 브라우저(카톡·밴드 등)는 이름표에 Safari 가 없음. 홈 화면 앱은 이름표에 Safari 가 없어도 standalone 이라 여기에 걸리지 않음
+    if (inapp || (IOS && !standalone && !/Safari\//.test(UA))){
       // 카톡·네이버 같은 앱 안의 브라우저는 알림을 못 켜므로, 한 번 눌러서 진짜 브라우저로 넘어가게 함
       var ext = /KAKAOTALK/i.test(UA) ? "kakaotalk://web/openExternal?url=" + encodeURIComponent("https://" + here)
               : IOS ? "x-safari-https://" + here
               : "intent://" + here + "#Intent;scheme=https;package=com.android.chrome;S.browser_fallback_url=" + encodeURIComponent("https://" + here) + ";end";
-      cant("급식 알림은 " + (IOS ? "사파리" : "크롬") + "에서 켤 수 있어요.");
+      cant("급식 알림은 " + (IOS ? "사파리" : "크롬") + "에서 켤 수 있어요. 단추가 안 되면 " + (IOS ? "화면의 ⋯ 또는 공유 메뉴에서 'Safari로 열기'" : "오른쪽 위 ⋮ 메뉴에서 '다른 브라우저로 열기'") + "를 눌러 주세요.");
       $("nopen").hidden = false;
       $("nopen").textContent = IOS ? "사파리로 열기" : "크롬으로 열기";
       $("nopen").setAttribute("data-href", ext);
@@ -718,7 +831,7 @@ footer a{text-decoration:underline}
       steps("아이폰은 홈 화면에 추가해야 급식 알림을 받을 수 있어요. 한 번만 하면 돼요.", [
         "화면 아래(또는 위)의 <b>공유 버튼</b>(네모에서 화살표가 나오는 모양)을 눌러요.",
         "<b>홈 화면에 추가</b>를 누르고 <b>추가</b>를 눌러요.",
-        "홈 화면에 생긴 <b>__SHORT__</b> 앱을 열고 <b>급식 알림 받기</b>를 눌러요."]);
+        "홈 화면에 생긴 <b>__SHORT__</b> 앱을 열고 받을 끼니를 고른 뒤 <b>급식 알림 받기</b>를 눌러요."]);
       return;
     }
     if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)){
@@ -730,6 +843,7 @@ footer a{text-decoration:underline}
     getJSON("/api/push/key").then(function(k){
       if (!k.on) return;
       pushKey = k.key;
+      setMeals(k.meals);
       return navigator.serviceWorker.register("/sw.js").then(function(reg){
         swReg = reg;
         return reg.pushManager.getSubscription();
@@ -741,10 +855,12 @@ footer a{text-decoration:underline}
         notiUI(null);
       });
     }).catch(function(){ cant("급식 알림을 준비하지 못했어요. 새로 고침한 뒤 다시 확인해 주세요."); });
-    // 앱을 다시 열면(다른 앱 갔다 오면) 10분에 한 번 구독 상태를 다시 확인함
+    // 앱을 다시 열면(다른 앱 갔다 오면) 10분에 한 번 구독 상태를 다시 확인함. 못 적은 끼니가 있으면 바로
     document.addEventListener("visibilitychange", function(){
-      if (!document.hidden && curSub && Date.now() - lastCheck > 600000) check(curSub);
+      if (!document.hidden && curSub && (Date.now() - lastCheck > 600000 || ls(DIRTY))) check(curSub);
     });
+    window.addEventListener("online", function(){ if (curSub && ls(DIRTY)) savePick(); });
+    window.addEventListener("storage", function(e){ if (e.key === PICK && !$("npick").hidden) drawPick(); });   // 다른 창에서 고친 것
   }
   $("nbtn").onclick = function(){
     if (!swReg || !pushKey){ $("nmsg").textContent = "알림을 준비하는 중이에요. 잠시 뒤에 다시 눌러 주세요."; return; }
@@ -753,6 +869,7 @@ footer a{text-decoration:underline}
       var sub = curSub, ep = sub.endpoint;
       b.disabled = true;
       want("off");
+      clearTimeout(saveT); saveT = null;
       sub.unsubscribe().catch(function(){}).then(function(){
         post("/api/push/unsubscribe", {endpoint: ep}).catch(function(){});
         notiUI(null, "알림을 껐어요.");
@@ -764,16 +881,18 @@ footer a{text-decoration:underline}
     $("nmsg").textContent = "알림을 켜는 중…";
     // 아이폰은 누른 순간 바로 구독을 불러야 알림 허용 창이 뜸. 그래서 다른 일을 먼저 하지 않음
     subscribeNew({fresh: 1, hello: true}).then(function(s){
-      notiUI(s, "알림을 켰어요. 확인 알림이 곧 도착해요.");
+      notiUI(s, "알림을 켰어요. " + onMsg() + " 확인 알림이 곧 와요.");
     }).catch(function(e){
-      var name = e && e.name;
+      var name = e && e.name, why = e && e.message;
       if (Notification.permission === "denied") blocked();
       else if (name === "NotAllowedError") notiUI(null, "알림 허용 창에서 '허용'을 눌러야 켜져요. 창이 안 보였다면 주소창의 자물쇠나 종 모양을 눌러 알림을 허용해 주세요.");
       else if (name === "InvalidStateError"){
         // 예전 열쇠로 만든 구독이 남아 있음 → 지우고 한 번 더 누르게 함
         swReg.pushManager.getSubscription().then(function(o){ return o && o.unsubscribe(); }).catch(function(){}).then(function(){ notiUI(null, "한 번 더 눌러 주세요."); });
       }
-      else notiUI(null, e && e.message === "server" ? "알림 등록에 실패했어요. 잠시 뒤 다시 눌러 주세요." : "알림을 켜지 못했어요. 잠시 뒤 다시 눌러 주세요.");
+      else if (why === "service") notiUI(null, NOSVC);
+      else if (why === "full") notiUI(null, "알림을 받는 기기가 너무 많아서 지금은 더 켤 수 없어요.");
+      else notiUI(null, why === "server" ? "알림 등록에 실패했어요. 잠시 뒤 다시 눌러 주세요." : "알림을 켜지 못했어요. 잠시 뒤 다시 눌러 주세요.");
     }).then(function(){ b.disabled = false; });
   };
   // 안드로이드 크롬: 한 번 눌러 홈 화면에 앱으로 설치
@@ -785,14 +904,17 @@ footer a{text-decoration:underline}
     var sub = curSub, b = $("ntest");
     if (!sub) return;
     b.disabled = true;
+    testAt = Date.now(); gotTest = 0; sentTest = false;
+    clearTimeout(waitTest); waitTest = null;
     $("nmsg").textContent = "시험 알림을 보내는 중…";
     keep(sub, {check: 1}).then(function(r){
       if (r && r.gone) return heal(sub);
       return post("/api/push/test", {endpoint: sub.endpoint}).then(function(t){
         if (t && t.gone) return heal(sub);
         if (!t || !t.ok){ $("nmsg").textContent = t && t.why ? "방금 보냈어요. 10초쯤 뒤에 다시 눌러 주세요." : "시험 알림을 보내지 못했어요. 잠시 뒤 다시 눌러 주세요."; return; }
-        $("nmsg").textContent = "시험 알림을 보냈어요. 몇 초 안에 와요.";
-        clearTimeout(waitTest);
+        sentTest = true;
+        if (gotTest) return testArrived();
+        $("nmsg").textContent = "시험 알림을 보냈어요(누른 이 기기에만 가요). 몇 초 안에 와요.";
         waitTest = setTimeout(function(){
           waitTest = null;
           $("nmsg").textContent = "시험 알림이 왔나요? 안 왔다면 아래 방법을 확인해 주세요.";
@@ -870,7 +992,9 @@ self.addEventListener("push", function(e){
   var d = {};
   try { d = e.data.json(); } catch (x) {}
   // 알림을 먼저 띄움(아이폰은 받은 알림을 안 띄우면 알림 권한을 거둬 감). 그와 함께 열린 화면과 서버에 '도착했다'고 알려 줌
-  var show = self.registration.showNotification(d.title || "급식 알림", {body: d.body || "", icon: "/icon.png?v=2", badge: "/icon.png?v=2", tag: d.tag || "meal", data: {url: d.url || "/"}});
+  var opt = {body: d.body || "", icon: "/icon.png?v=2", badge: "/icon.png?v=2", tag: d.tag || "meal", data: {url: d.url || "/"}};
+  if (d.tag === "test") opt.renotify = true;   // 시험 알림은 여러 번 눌러도 그때마다 울리게 (같은 tag 는 소리 없이 바뀌기만 함)
+  var show = self.registration.showNotification(d.title || "급식 알림", opt);
   var tell = self.clients.matchAll({type: "window", includeUncontrolled: true}).then(function(list){
     list.forEach(function(c){ c.postMessage({type: "meal-push", tag: d.tag || "", k: d.k || ""}); });
   }).catch(function(){});
