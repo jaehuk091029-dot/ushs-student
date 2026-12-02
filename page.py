@@ -65,9 +65,10 @@ button{font:inherit; cursor:pointer}
 .noti button:disabled{opacity:.6; cursor:default}
 .noti .npick{flex-basis:100%; display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin-bottom:2px}
 .noti .npick .cap{flex-basis:100%; font-size:13.5px; color:#e6dfd6}
-.noti .npick button{flex:1 1 0; min-width:0; max-width:132px; background:none; color:#fff; border:1px solid #b9afa3; padding:6px 4px; white-space:nowrap}
-.noti .npick button[aria-pressed="true"]{background:#fff; color:#2b2520; border-color:#fff}
-.noti .npick button[aria-pressed="true"]:before{content:"✓ "}
+.noti .npick button{flex:1 1 0; min-width:0; max-width:132px; display:inline-flex; align-items:center; justify-content:center; gap:6px; background:none; color:#e6dfd6; border:1px solid #8f8478; padding:6px 4px; white-space:nowrap}
+.noti .npick button:before{content:""; flex:none; box-sizing:border-box; width:15px; height:15px; border:1.5px solid #e6dfd6; font-size:12px; line-height:12px; font-weight:800; text-align:center}
+.noti .npick button[aria-pressed="true"]{color:#fff; border-color:#e6dfd6; background:#5b5147}
+.noti .npick button[aria-pressed="true"]:before{content:"✓"; background:#fff; border-color:#fff; color:#2b2520}
 .today{display:none; margin-top:10px; background:none; border:0; color:#fff; font-size:14px; text-decoration:underline; padding:0}
 .today.on{display:inline-block}
 
