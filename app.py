@@ -964,19 +964,29 @@ def all_links():
 # ---------- 학교 지도 ----------
 
 def room_names():
+    # 찾는 말 → [보여 줄 이름, [있는 곳 …]]. 지도(MAP)는 층마다 한 장이고, 글자 한 줄이 [x, y, 크기, 줄들, 이름, 호실 번호, 건물, …]
     rooms = {}
     for f in MAP:
         for t in f["t"]:
             if not t[4]:
                 continue
+            name, num, where = t[4], t[5], (t[6] + " " if t[6] else "") + f["n"][0] + "층"   # 건물을 모르는 곳(1층 식당 쪽)은 층만
             # 괄호가 있는 이름은 괄호 안팎 이름으로도 찾을 수 있게 함: 대강의실(고헌마루) → 대강의실, 고헌마루
-            keys = [t[4]] + [x for x in re.findall(r"[^()]+", t[4]) if len(x) >= 2 and x not in (t[4], "샤워")]
+            keys = [name] + [x for x in re.findall(r"[^()]+", name) if len(x) >= 2 and x not in (name, "샤워", "카페")]
             for key in keys:
-                rooms.setdefault(squash(key).lower(), [t[4], []])[1].append(f["b"] + " " + f["n"][0] + "층")
+                rooms.setdefault(squash(key).lower(), [name, []])[1].append(where + ("(" + num + ")" if num else ""))
+            if num:   # 호실 번호로도 찾을 수 있게 함: B301 → 탐구동 3층 일반물리실험실
+                rooms.setdefault(num.lower(), [num, []])[1].append(where + " " + name)
+    for name, fl in rooms.values():
+        # 교실 번호와 숙소 호실 번호가 같을 때(A301 등)는 숙소 쪽에 '호실'을 붙여서 둘을 구별함
+        for i, w in enumerate(fl):
+            if any(x.startswith(w + " ") for x in fl):
+                fl[i] = w + " 호실"
     return rooms
 
 
 ROOMS = room_names()
+ROOM_NUMS = {t[5].lower() for f in MAP for t in f["t"] if t[5]}   # 호실 번호로 물은 것인지 알아보는 데 씀
 
 
 def map_button():
@@ -986,19 +996,25 @@ def map_button():
 def room(key):
     name, fl = ROOMS[key]
     where = ", ".join(sorted(set(fl)))
+    if key in ROOM_NUMS:   # 호실 번호로 물었을 때: "B301 → 본관동 3층 일반물리실험실"
+        return reply([{"textCard": card("📍 " + name, name + " → " + where, map_button())}])
     return reply([{"textCard": card("📍 " + name, name + "은(는) " + where + "에 있어요.", map_button())}])
 
 
 def school_map():
     lines = []
-    for f in MAP:
-        names = []
-        for t in f["t"]:
-            if t[4] and t[4] not in names and not re.fullmatch(r"(외부인숙소 )?[ABC]\d{3}", t[4]):
-                names.append(t[4])   # 기숙사 호실은 너무 많아서 목록에서는 뺌
-        lines.append(f["b"] + " " + f["n"][0] + "층: " + (", ".join(names) or f.get("note", "")))
+    seen = list(dict.fromkeys(t[6] for f in MAP for t in f["t"]))
+    order = [b for b in ("본관동", "탐구동", "창의동", "실험동", "기숙사") if b in seen] + [b for b in seen if b not in ("본관동", "탐구동", "창의동", "실험동", "기숙사")]
+    for bld in order:   # 건물마다 1~5층 차례로
+        for f in MAP:
+            names = []
+            for t in f["t"]:
+                if t[6] == bld and t[4] and t[4] not in names and not re.fullmatch(r"(외부인숙소 )?[ABC]\d{3}", t[4]):
+                    names.append(t[4])   # 기숙사 호실은 너무 많아서 목록에서는 뺌
+            if names:
+                lines.append((bld + " " if bld else "") + f["n"][0] + "층: " + ", ".join(names))
     outs = split_text("🗺 학교 지도\n\n" + "\n\n".join(lines))[:2]
-    return reply(outs + [{"textCard": card("층별 지도", "앱에서 본관동·실험동 층별 지도를 볼 수 있어요.", map_button())}])
+    return reply(outs + [{"textCard": card("층별 지도", "앱에서 층마다 본관동·탐구동·창의동·실험동을 한 장으로 볼 수 있어요.", map_button())}])
 
 
 def ai_links():
