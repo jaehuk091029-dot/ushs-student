@@ -146,8 +146,7 @@ a.row:hover .t, .links a:hover{text-decoration:underline}
 .ftabs{display:flex; gap:6px; margin-bottom:10px}
 .ftabs button{flex:1; max-width:90px; background:#fff; color:#333; border:1px solid #4a4138; padding:7px 0; font-size:15px; font-weight:800}
 .ftabs button[aria-selected="true"]{background:#2b2520; color:#fff}
-#mapbox{border:1px solid #d9d9d9; background:#fff; max-width:760px; overflow:auto}
-#btabs button{max-width:120px}
+#mapbox{border:1px solid #d9d9d9; background:#fff; overflow:auto; -webkit-overflow-scrolling:touch}
 .ftabs .zm{max-width:44px; margin-left:auto}
 .ftabs .zm + .zm{margin-left:0}
 .ftabs button:disabled{opacity:.4}
@@ -155,9 +154,13 @@ a.row:hover .t, .links a:hover{text-decoration:underline}
 #mapbox svg{display:block; width:100%; height:auto}
 #mapbox text{font-family:inherit; font-weight:700; fill:#222; text-anchor:middle}
 #mapbox text.hit{fill:#d6007f}
+#mapbox tspan.no{fill:#a0651f}
+#mapbox text.hit tspan.no{fill:#d6007f}
+#mapbox text.cap{fill:#8a8076; font-weight:800; letter-spacing:.08em}
 .legend{display:flex; flex-wrap:wrap; gap:6px 16px; font-size:13.5px; color:#444; margin-top:8px; align-items:center}
 .legend span{display:inline-flex; align-items:center; gap:5px}
 .legend svg{width:18px; height:18px}
+.legend i{font-style:normal; font-weight:700; color:#a0651f}
 .conn b{display:block; font-size:18px}
 .conn p{margin:2px 0 8px; font-size:14.5px; color:#555}
 .copy{display:flex; gap:6px; margin-bottom:10px}
@@ -194,7 +197,7 @@ footer a{text-decoration:underline}
 </div></div>
 
 <div class="find"><div class="wrap">
-  <input id="q" type="search" placeholder="검색: 교실 이름, 링크, 일정, 기사" autocomplete="off" aria-label="검색">
+  <input id="q" type="search" placeholder="검색: 교실 이름·호실 번호, 링크, 일정, 기사" autocomplete="off" aria-label="검색">
   <div id="hits" hidden></div>
 </div></div>
 
@@ -220,7 +223,6 @@ footer a{text-decoration:underline}
     <section id="s-promo" hidden><div class="shead"><h3>소식</h3></div><div id="promo"></div></section>
   </div>
   <section id="s-map" class="wide" hidden><div class="shead"><h3><i>학교</i> 지도</h3></div>
-    <div class="ftabs" id="btabs" role="tablist"></div>
     <div class="ftabs" id="ftabs" role="tablist"></div>
     <div id="mapbox"></div>
     <div class="legend">
@@ -228,6 +230,7 @@ footer a{text-decoration:underline}
       <span><svg viewBox="0 0 18 18"><rect x="3" y="1" width="12" height="16" fill="#e0443c"/></svg>여자화장실</span>
       <span><svg viewBox="0 0 18 18"><circle cx="9" cy="9" r="7" fill="#fff" stroke="#222" stroke-width="2"/><circle cx="9" cy="9" r="2.5" fill="#222"/></svg>승강기</span>
       <span><svg viewBox="0 0 18 18"><rect x="2" y="3" width="14" height="12" fill="#fff" stroke="#222" stroke-width="1.5"/><path d="M5.5 3v12M9 3v12M12.5 3v12" stroke="#222" stroke-width="1.2"/></svg>계단</span>
+      <span><i>B301</i>호실 번호 (A 본관동 · B 탐구동 · C 창의동 · D 실험동)</span>
       <span id="mapby"></span>
     </div>
   </section>
@@ -528,15 +531,20 @@ footer a{text-decoration:underline}
   $("navclub").onclick = function(e){ e.preventDefault(); go("s-clubs"); };
 
   // ----- 학교 지도 -----
-  var NS = "http://www.w3.org/2000/svg", MAP = [], INFO = {}, NEWS = [], OPENG = {}, floorNow = 0, hitRoom = "";
+  // 층마다 본관동과 실험동을 한 장에 그림. MAP 한 칸이 한 층이고, 글자 한 줄은 [x, y, 글자 크기, 줄들, 이름, 호실 번호, 건물, 번호 글자 크기]
+  var NS = "http://www.w3.org/2000/svg", MAP = [], INFO = {}, NEWS = [], OPENG = {}, floorNow = 0, hitRoom = -1;
   function sv(tag, at){ var e = document.createElementNS(NS, tag); for (var k in at) e.setAttribute(k, at[k]); return e; }
   function norm(s){ return (s || "").toLowerCase().replace(/\s+/g, ""); }
-  var ZOOM = 1, FILL = {r: "#fff", s: "#fff", m: "#fff", f: "#fff", e: "#fff", h: "#ddd8d1", o: "#ece9e5", x: "#ece9e5", g: "#edf3e4", d: "none"};
-  function drawMap(){
+  var ZOOMS = [1, 1.5, 2, 3, 4, 5], zoomAt = 0, FILL = {r: "#fff", s: "#fff", m: "#fff", f: "#fff", e: "#fff", h: "#ddd8d1", o: "#ece9e5", x: "#ece9e5", g: "#edf3e4", d: "none"};
+  function drawMap(keep){
     var f = MAP[floorNow], box = $("mapbox"); if (!f) return;
+    // 크게·작게를 눌렀을 때는 보고 있던 곳이 그대로 가운데에 오도록 자리를 기억해 둠
+    var at0 = keep && box.scrollWidth ? [(box.scrollLeft + box.clientWidth / 2) / box.scrollWidth, (box.scrollTop + box.clientHeight / 2) / box.scrollHeight] : null;
+    var hit = hitRoom >= 0 ? f.t[hitRoom] : null;
+    if (hit && !keep && box.clientWidth < 700 && ZOOMS[zoomAt] < 3) zoomAt = 3;   // 휴대폰에서 교실을 찾아 들어오면 그 방이 보이게 키움
     box.textContent = "";
-    var s = sv("svg", {viewBox: "0 0 " + f.w + " " + f.h, role: "img", "aria-label": f.b + " " + f.n + " 지도"}), line = "#6a5f53";
-    s.style.width = (ZOOM * 100) + "%";
+    var s = sv("svg", {viewBox: "0 0 " + f.w + " " + f.h, role: "img", "aria-label": f.n[0] + "층 지도 (본관동·실험동)"}), line = "#6a5f53";
+    s.style.width = (ZOOMS[zoomAt] * 100) + "%";
     function cross(x, y, w, h){ s.appendChild(sv("path", {d: "M" + x + " " + y + "L" + (x + w) + " " + (y + h) + "M" + (x + w) + " " + y + "L" + x + " " + (y + h), stroke: "#b9b1a8", "stroke-width": 1, fill: "none"})); }
     // 복도: 먼저 테두리 선까지 그리고, 그 위에 색만 한 번 더 칠해서 복도끼리 맞닿은 안쪽 선은 지우고 바깥 테두리만 남긴다
     (f.c || []).forEach(function(c){ s.appendChild(sv("rect", {x: c[0], y: c[1], width: c[2], height: c[3], fill: "#d6d0c8", stroke: line, "stroke-width": 2.6})); });
@@ -552,6 +560,7 @@ footer a{text-decoration:underline}
       var cx = x + w / 2, cy = y + h / 2, u = Math.min(w, h);
       if (k === "x") cross(x, y, w, h);
       else if (k === "s"){
+        // 계단: 긴 쪽이 오르내리는 방향이고, 디딤판 선은 그와 직각으로 그음
         var d = "", n = Math.max(3, Math.round(Math.max(w, h) / 5)), i;
         for (i = 1; i < n; i++) d += w >= h ? "M" + (x + w * i / n) + " " + y + "v" + h : "M" + x + " " + (y + h * i / n) + "h" + w;
         s.appendChild(sv("path", {d: d, stroke: line, "stroke-width": 0.7, fill: "none"}));
@@ -559,40 +568,40 @@ footer a{text-decoration:underline}
       else if (k === "m" || k === "f"){ var iw = Math.min(u * 0.34, 9); s.appendChild(sv("rect", {x: cx - iw / 2, y: cy - iw * 0.75, width: iw, height: iw * 1.5, fill: k === "m" ? "#2f6fe4" : "#e0443c"})); }
       else if (k === "e"){ var er = Math.min(u * 0.3, 8); s.appendChild(sv("circle", {cx: cx, cy: cy, r: er, fill: "#fff", stroke: "#222", "stroke-width": 1.6})); s.appendChild(sv("circle", {cx: cx, cy: cy, r: er * 0.35, fill: "#222"})); }
     });
-    f.t.forEach(function(t){
-      var lines = t[3].split("|"), fs = t[2], lh = fs * 1.15;
-      var hit = hitRoom && t[4] && norm(t[4]) === hitRoom;
-      if (hit) s.appendChild(sv("circle", {cx: t[0], cy: t[1], r: 34, fill: "#ffe3f3", "fill-opacity": 0.85, stroke: "#d6007f", "stroke-width": 2.5}));
-      var tx = sv("text", {x: t[0], y: t[1] - (lines.length - 1) * lh / 2 + fs * 0.36, "font-size": fs});
-      if (hit) tx.setAttribute("class", "hit");
+    (f.l || []).forEach(function(l){   // 건물 이름표
+      var tx = sv("text", {x: l[0], y: l[1] + l[2] * 0.36, "font-size": l[2], "class": "cap"}); tx.textContent = l[3]; s.appendChild(tx);
+    });
+    f.t.forEach(function(t, i){
+      // 방 이름 줄들 아래에 호실 번호를 조금 작게 한 줄 더 적고, 그 덩어리 전체를 방 가운데에 맞춤
+      var lines = t[3].split("|"), fs = t[2], lh = fs * 1.15, num = t[5] || "", nfs = t[7] || fs * 0.8, nh = num ? nfs * 1.15 : 0;
+      var on = i === hitRoom;
+      if (on) s.appendChild(sv("circle", {cx: t[0], cy: t[1], r: 34, fill: "#ffe3f3", "fill-opacity": 0.85, stroke: "#d6007f", "stroke-width": 2.5}));
+      var tx = sv("text", {x: t[0], y: t[1] - (lines.length * lh + nh) / 2 + lh / 2 + fs * 0.36, "font-size": fs});
+      if (on) tx.setAttribute("class", "hit");
       lines.forEach(function(l, k){ var sp = sv("tspan", {x: t[0]}); if (k) sp.setAttribute("dy", lh); sp.textContent = l; tx.appendChild(sp); });
+      if (num){ var np = sv("tspan", {x: t[0], dy: lh / 2 + nh / 2 + (nfs - fs) * 0.36, "font-size": nfs, "class": "no"}); np.textContent = num; tx.appendChild(np); }
       s.appendChild(tx);
     });
     box.appendChild(s);
     if (f.note) box.appendChild(el("p", "mnote", f.note));
-    // 위쪽 단추: 건물(본관동·실험동) → 그 건물의 층 → 크게·작게
-    var bt = $("btabs"), tabs = $("ftabs"), seen = {}; bt.textContent = ""; tabs.textContent = "";
+    if (hit && !keep){ box.scrollLeft = hit[0] / f.w * box.scrollWidth - box.clientWidth / 2; box.scrollTop = hit[1] / f.h * s.getBoundingClientRect().height - box.clientHeight / 2; }
+    else if (at0){ box.scrollLeft = at0[0] * box.scrollWidth - box.clientWidth / 2; box.scrollTop = at0[1] * box.scrollHeight - box.clientHeight / 2; }
+    // 위쪽 단추: 층 → 크게·작게
+    var tabs = $("ftabs"); tabs.textContent = "";
     MAP.forEach(function(m, k){
-      if (!seen[m.b]){
-        seen[m.b] = 1;
-        var bb = el("button", "", m.b); bb.setAttribute("role", "tab"); bb.setAttribute("aria-selected", m.b === f.b ? "true" : "false");
-        bb.onclick = function(){ floorNow = k; hitRoom = ""; drawMap(); };
-        bt.appendChild(bb);
-      }
-      if (m.b !== f.b) return;
       var b = el("button", "", m.n); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", k === floorNow ? "true" : "false");
-      b.onclick = function(){ floorNow = k; hitRoom = ""; drawMap(); };
+      b.onclick = function(){ floorNow = k; hitRoom = -1; drawMap(true); };
       tabs.appendChild(b);
     });
     [["－", -1], ["＋", 1]].forEach(function(z){
       var b = el("button", "zm", z[0]); b.setAttribute("aria-label", z[1] > 0 ? "지도 크게" : "지도 작게");
-      b.disabled = z[1] > 0 ? ZOOM >= 3 : ZOOM <= 1;
-      b.onclick = function(){ ZOOM = Math.max(1, Math.min(3, ZOOM + z[1] * 0.5)); drawMap(); };
+      b.disabled = z[1] > 0 ? zoomAt >= ZOOMS.length - 1 : zoomAt <= 0;
+      b.onclick = function(){ zoomAt = Math.max(0, Math.min(ZOOMS.length - 1, zoomAt + z[1])); drawMap(true); };
       tabs.appendChild(b);
     });
   }
   function loadMap(){
-    return getJSON("/api/map").then(function(d){ MAP = d || []; $("s-map").hidden = !MAP.length; drawMap(); }).catch(function(){ $("s-map").hidden = true; });
+    return getJSON("/api/map?v=2").then(function(d){ MAP = d || []; $("s-map").hidden = !MAP.length; drawMap(); }).catch(function(){ $("s-map").hidden = true; });
   }
 
   // ----- 급식 알림 -----
@@ -931,7 +940,10 @@ footer a{text-decoration:underline}
     var n = norm(q), out = [], seen = {};
     if (!n) return out;
     function add(kind, title, sub, act){ var k = kind + title; if (!seen[k] && norm(title + sub).indexOf(n) >= 0){ seen[k] = 1; out.push({kind: kind, title: title, sub: sub, act: act}); } }
-    MAP.forEach(function(f, k){ f.t.forEach(function(t){ var name = t[4], sub = f.b + " " + f.n[0] + "층", key = "교실" + name + sub; if (name && !seen[key] && norm(name).indexOf(n) >= 0){ seen[key] = 1; out.push({kind: "교실", title: name, sub: sub, act: {floor: k, room: norm(name)}}); } }); });
+    MAP.forEach(function(f, k){ f.t.forEach(function(t, i){
+      var name = t[4], num = t[5] || "", sub = (t[6] ? t[6] + " " : "") + f.n[0] + "층", key = "교실" + name + num + sub;   // 방 이름이나 호실 번호(B301)로 찾음
+      if (name && !seen[key] && (norm(name).indexOf(n) >= 0 || (num && norm(num).indexOf(n) >= 0))){ seen[key] = 1; out.push({kind: "교실", title: name + (num ? " (" + num + ")" : ""), sub: sub, act: {floor: k, room: i}}); }
+    }); });
     (INFO.links || []).forEach(function(x){ add("바로가기", x.title, x.desc, {url: x.url}); });
     (INFO.more || []).forEach(function(x){ add("링크", x.title, x.group + (x.sub ? " · " + x.sub : ""), {url: x.url}); });
     (INFO.connectors || []).forEach(function(x){ add("AI 커넥터", x.title, x.desc, {sec: "s-conn"}); });
@@ -957,7 +969,7 @@ footer a{text-decoration:underline}
       if (!h.act.url){ r.setAttribute("role", "button"); r.tabIndex = 0;
         r.onclick = function(){
           if (h.act.month){ termMonth = h.act.month; drawTerm(); }
-          if (h.act.room){ floorNow = h.act.floor; hitRoom = h.act.room; drawMap(); go("s-map"); } else go(h.act.sec);
+          if (h.act.room != null){ floorNow = h.act.floor; hitRoom = h.act.room; drawMap(); go("s-map"); } else go(h.act.sec);
           box.hidden = true;
         };
         r.onkeydown = function(e){ if (e.key === "Enter") r.onclick(); };
