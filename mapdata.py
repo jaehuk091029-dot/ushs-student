@@ -1,12 +1,18 @@
 # -*- coding: utf-8 -*-
-# 학교 지도 데이터. 학교에 붙어 있는 층별 안내판(본관동 1~5층, 실험동 1~4층)을 보고 다시 그린 것.
-# 숫자는 안내판 사진에서 잰 위치(왼쪽 x, 위 y, 오른쪽 x, 아래 y). 맨 아래 build() 가 앱에서 쓰는 모양으로 바꿔 줌.
+# 학교 지도 데이터. 학교에 붙어 있는 층별 안내판(본관동 1~5층, 실험동 1~5층)을 보고 다시 그린 것.
+# "본관동" 안내판에는 본관동(아래쪽, A), 탐구동(왼쪽 위, B), 창의동(가운데 위, C)과 오른쪽 기숙사가 함께 그려져 있음.
+# 숫자는 안내판 사진에서 잰 위치(왼쪽 x, 위 y, 오른쪽 x, 아래 y). 맨 아래 build() 가 층마다 본관동 안내판과 실험동을 한 장으로 합쳐서 앱에서 쓰는 모양으로 바꿔 줌.
 # 한 줄이 그림 하나:  "종류 x1 y1 x2 y2 이름"
 #   c 복도   r 방   h 홀·로비   o 옥상   x 뚫린 곳(OPEN)   g 화단·바깥   d 점선 테두리(지붕)   l 글자만
-#   s 계단   m 남자화장실   f 여자화장실   e 승강기   O 원 (가운데x 가운데y 반지름 종류 이름)
+#   s 계단(긴 쪽으로 오르내림)   m 남자화장실   f 여자화장실   e 승강기   O 원 (가운데x 가운데y 반지름 종류 이름)
+#   j 실험동 연결통로가 붙는 자리 (탐구동 왼쪽 위 모서리. 그리지는 않음)
+#     x1 = 탐구동 서쪽 벽, x2 = 연결통로가 탐구동 복도 위로 들어오는 끝, y1·y2 = 탐구동 위쪽 복도의 북쪽·남쪽 벽.
+#     연결통로는 이 복도의 북쪽(위)에 붙고, 실험동은 그 서쪽에 GAP 만큼 떨어져 놓임
 #   R y1 y2 x들 이름들  → 가로로 나란한 방들      K x1 x2 y들 이름들  → 세로로 나란한 방들
 #     x들: "418,590,650" 처럼 하나씩 적거나 "1815:2258/8" 처럼 처음:끝/칸 수.  이름: "C320..C327" 은 번호 순서대로, @m @f @e @s 는 화장실·승강기·계단
-# 방 이름을 고치려면 이름만 바꾸면 됨. 글자 크기와 줄바꿈은 방 크기에 맞춰 자동으로 정해짐.
+# 방 이름을 고치려면 이름만 바꾸면 됨. 이름 뒤에 #번호 를 붙이면 이름 아래에 호실 번호가 작게 적힘 (예: 일반물리^실험실#B301).
+# 번호의 첫 글자가 건물: A 본관동, B 탐구동, C 창의동, D 실험동. 번호가 없는 방은 자리로 건물을 정함(_bld).
+# 글자 크기와 줄바꿈은 방 크기에 맞춰 자동으로 정해짐.
 import math
 import re
 
@@ -28,7 +34,7 @@ g 525 935 1105 1155 노벨공원
 d 1090 645 1300 850
 s 1295 535 1352 640
 h 1300 640 1420 840 홀
-r 1340 250 1525 490 울곽GYM
+r 1340 250 1525 490 울곽GYM#A110
 K 1418 1525 490,545,598,640 @f,@m,여탈의^(샤워)실
 R 640 685 1425,1535,1610,1685 남탈의^(샤워)실,창고,체육^교사실
 r 1425 685 1690 1045 체육관
@@ -54,6 +60,7 @@ g 1920 830 2320 980 옥외 ^데크
 g 1925 980 2320 1115 화단
 """),
 ("본관동", "2F", "", """
+j 385 355 455 415
 c 400 355 981 415
 c 385 355 455 1000
 c 455 548 1760 597
@@ -70,28 +77,28 @@ c 1760 925 2150 975
 c 2095 975 2150 1395
 s 300 410 400 465
 r 335 465 400 520 방풍현관
-R 415 548 455,628,683,745,852,910,981 일반생물^실험실,생물^실험^연구^실,생물^교사^연구^실,생물^R&E실,@m,@f
+R 415 548 455,628,683,745,852,910,981 일반생물^실험실#B201,생물^실험^연구^실#B202,생물^교사^연구^실#B203,생물^R&E실#B204,@m,@f
 s 921 270 981 355
 r 981 348 1024 442 방풍현관
 s 318 860 385 940
 R 35 105 1212,1278,1345,1390,1440 @m,@f,@e,@s
-r 1440 10 1629 287 대강의실^(고헌마루)
-R 154 275 1126,1235,1345 고급^생물실,수학교사^연구실
+r 1440 10 1629 287 대강의실^(고헌마루)#C203
+R 154 275 1126,1235,1345 고급^생물실#C201,수학교사^연구실#C202
 r 1035 170 1126 213 방풍현관
 r 1345 181 1440 226 방풍현관
 d 1453 343 1604 427
 r 1485 343 1572 390 방풍현관
 g 455 597 1026 715 화단
-s 1026 597 1156 705
+s 1026 597 1126 715
 r 1215 550 1269 597 방풍현관
 r 1537 555 1588 597 방풍현관
-R 812 940 440,497,552,610,668,780 @m,@f,전산^기계^실,인^쇄^실,사회2실
+R 812 940 440,497,552,610,668,780 @m,@f,전산^기계^실#A206,인^쇄^실#A207,사회2실#A208
 e 478 1000 540 1085
-R 1000 1120 540,597,655,772,830,887,995 국어^교사^연구^실,사회^교사^연구^실,사회1실,평^가^실,방^송^실,원탁^토론실
+R 1000 1120 540,597,655,772,830,887,995 국어^교사^연구^실#A201,사회^교사^연구^실#A202,사회1실#A203,평^가^실#A204,방^송^실#A205,원탁^토론실
 s 1199 840 1258 940
 O 355 1100 100 x
 x 318 1180 385 1300
-r 1320 597 1585 802 도서실
+r 1320 597 1585 802 도서실#A210
 K 1320 1420 802,845,888 @f,@m
 r 1353 888 1420 1000 조^정^실
 r 1320 888 1353 1000 프^린^트
@@ -116,6 +123,7 @@ K 2150 2275 937:1360/11 A206..A216
 s 2175 1360 2230 1395
 """),
 ("본관동", "3F", "", """
+j 355 505 418 565
 c 355 505 935 565
 c 355 565 418 1090
 c 935 190 985 735
@@ -129,19 +137,19 @@ c 1690 690 2265 745
 c 1745 1045 2130 1100
 c 2075 1100 2130 1520
 s 255 562 355 620
-R 565 690 418,590,650,710,820,877,935 일반물리^실험실,물리^실험^준비^실,물리^교사^연구^실,물리^R&E실,@m,@f
+R 565 690 418,590,650,710,820,877,935 일반물리^실험실#B301,물리^실험^준비^실#B302,물리^교사^연구^실#B303,물리^R&E실#B304,@m,@f
 s 877 402 935 505
 R 150 228 1170,1235,1300,1350,1407 @m,@f,@e,@s
-r 1407 118 1602 285 중강의실^(AI실)
+r 1407 118 1602 285 중강의실^(AI실)#C305
 o 1407 285 1602 408 옥상^휴게공간
-R 283 405 985,1138,1195,1252,1407 고급^물리실,물리^자료^실,울산^영재^교육^원,무한상상실^(창조공작실)
+R 283 405 985,1138,1195,1252,1407 고급^물리실#C301,물리^자료^실#C302,울산^영재^교육^원#C303,무한상상실^(창조공작실)#C304
 r 1297 745 1568 947 학습1실
-K 1297 1405 947,995,1043,1143 @f,@m,진학^상담실
+K 1297 1405 947,995,1043,1143 @f,@m,진학^상담실^(카페)
 s 300 987 357 1090
-R 965 1088 420,478,536,650,763 @m,@f,Wee^클래스,AL Lab
+R 965 1088 420,478,536,650,763 @m,@f,Wee^클래스#A307,AL Lab#A308
 s 1180 987 1237 1088
 e 478 1145 536 1240
-R 1147 1272 536,650,763,877,988,1100,1297 국어1실,국어2실,화학실,수학5실,미술실,진학실
+R 1147 1272 536,650,763,877,988,1100,1297 국어1실#A301,국어2실#A302,화학실#A303,수학5실#A304,미술실#A305,진학실#A306
 O 353 1238 100 x
 x 1297 1145 1535 1505 체육관 상부 ^OPEN
 s 1688 180 1745 285
@@ -156,6 +164,7 @@ K 2130 2250 1200:1466/7 A307..A313
 s 2130 1466 2210 1520
 """),
 ("본관동", "4F", "", """
+j 360 672 412 722
 c 360 672 865 722
 c 360 722 412 1238
 c 865 402 910 872
@@ -169,11 +178,11 @@ c 1522 840 2040 878
 c 1572 1152 1925 1200
 c 1872 1200 1925 1540
 s 273 718 360 770
-R 722 830 412,565,617,668,765,815,865 일반^지구과학^실험실,지구^과학^실험^준비^실,지구^과학^교사^연구^실,고급^지구^과학실,@m,@f
+R 722 830 412,565,617,668,765,815,865 일반^지구과학^실험실#B401,지구^과학^실험^준비^실#B402,지구^과학^교사^연구^실#B403,고급^지구^과학실#B404,@m,@f
 s 815 585 865 672
 R 372 432 1072,1128,1185,1228,1275 @m,@f,@e,@s
 o 1278 332 1453 482 중강의실 ^옥상
-R 482 587 910,1003,1095,1187,1275 공통^과학실,수학3실,수학2실,수학1실
+R 482 587 910,1003,1095,1187,1275 공통^과학실#C401,수학3실#C402,수학2실#C403,수학1실#C404
 r 1232 795 1415 1015 학습2실
 r 1232 1015 1325 1192 보건실
 s 300 1095 355 1185
@@ -183,7 +192,7 @@ r 300 1238 345 1264 교사실
 r 372 1238 432 1264 악기창고
 O 345 1322 82 r 음악실
 e 435 1262 500 1320
-R 1238 1348 500,605,705,855,905,1005,1175 물리실,영어1실,영어2실,진로^상담^실,수학4실,USHS 24^(매점)
+R 1238 1348 500,605,705,855,905,1005,1175 물리실#A401,영어1실#A402,영어2실#A403,진로^상담^실#A404,수학4실#A405,USHS 24^(매점)
 o 1175 1192 1390 1518 체육관 ^옥상
 s 1522 392 1572 482
 R 485 590 1572:2035/9 C427..C435
@@ -197,16 +206,17 @@ r 1872 1482 1925 1540 방풍현관
 s 1925 1540 1998 1582
 """),
 ("본관동", "5F", "", """
+j 370 488 428 548
 c 370 488 995 548
 c 370 548 428 668
 c 945 180 995 548
 c 995 215 1408 272
 s 267 540 368 600
-R 548 668 428,602,658,715,830,888,945 일반화학^실험실,화학^실험^준비^실,화학^교사^연구^실,고급^화학실,@m,@f
-r 945 548 997 715 화^학^자^료^실
+R 548 668 428,602,658,715,830,888,945 일반화학^실험실#B501,화학^실험^준비^실#B502,화학^교사^연구^실#B503,고급^화학실#B504,@m,@f
+r 945 548 997 715 화^학^자^료^실#B505
 s 888 385 945 488
 R 145 215 1172,1240,1305,1352,1408 @m,@f,@e,@s
-R 272 392 995,1150,1200,1254,1408 화학^R&E실,정보^자료^실,정보^교사^연구^실,멀티미디어실
+R 272 392 995,1150,1200,1254,1408 화학^R&E실#C501,정보^자료^실#C502,정보^교사^연구^실#C503,멀티미디어실#C504
 s 302 945 362 1075
 r 362 945 425 1075 천체^관측^준비^실
 r 302 1075 425 1150
@@ -248,17 +258,17 @@ c 140 570 1750 745
 c 140 745 1970 1125
 c 1870 580 2320 745 연결통로
 s 170 595 390 700
-r 150 815 400 1105 강의실
+r 150 815 400 1105 강의실#D201
 m 765 605 980 745
 f 980 605 1180 745
 e 1185 605 1265 745
 s 1510 605 1720 710
-r 765 815 1135 1100 유전실험실
-r 1135 815 1265 1100 생명^과학^실험^준비^실
-r 1480 815 1730 1100 미생물^실험실
-r 1730 815 1845 1100 생명^과학^시약^보관^실
+r 765 815 1135 1100 유전실험실#D202
+r 1135 815 1265 1100 생명^과학^실험^준비^실#D203
+r 1480 815 1730 1100 미생물^실험실#D204
+r 1730 815 1845 1100 생명^과학^시약^보관^실#D205
 r 1845 815 1955 910
-r 1845 910 1955 1100 세포^배양실
+r 1845 910 1955 1100 세포^배양실#D206
 """),
 ("실험동", "3F", "", """
 c 595 470 1795 590
@@ -269,27 +279,27 @@ m 1055 490 1215 595
 f 1215 490 1365 595
 e 1365 490 1428 595
 s 1615 490 1770 565
-r 610 650 885 860 현대물리^실험실
-r 885 650 978 860 현대^물리^실험^준비^실
-r 978 650 1332 860 전자기학^실험실
-r 1332 650 1425 860 전자^기학^실험^준비^실
-r 1590 650 1682 860 교사^연구^실
-r 1682 650 1955 860 강의실
+r 610 650 885 860 현대물리^실험실#D301
+r 885 650 978 860 현대^물리^실험^준비^실#D302
+r 978 650 1332 860 전자기학^실험실#D303
+r 1332 650 1425 860 전자^기학^실험^준비^실#D304
+r 1590 650 1682 860 교사^연구^실#D305
+r 1682 650 1955 860 강의실#D306
 """),
 ("실험동", "4F", "", """
 c 180 510 1840 660
 c 180 660 2080 1095
-c 1965 490 2420 650 연결통로
+c 1965 490 2420 660 연결통로
 s 215 545 440 655
 r 465 535 830 690
 m 830 535 1055 675
 f 1055 535 1265 675
 e 1270 535 1350 675
 s 1605 520 1810 630
-r 200 770 975 1080 신사당
-r 975 755 1100 1045 지구^과학^실험^준비^실
-r 1100 750 1355 1035 유체지구^실험실
-r 1705 735 2060 1025 고체지구^강의실
+r 200 770 975 1080 신사당#D401
+r 975 755 1100 1045 지구^과학^실험^준비^실#D402
+r 1100 750 1355 1035 유체지구^실험실#D403
+r 1705 735 2060 1025 고체지구^강의실#D404
 """),
 ("실험동", "5F", "", """
 c 170 610 1540 760
@@ -301,18 +311,50 @@ m 690 635 873 760
 f 873 635 1048 760
 e 1048 640 1118 760
 s 1330 645 1512 732
-r 190 820 395 1058 강의실
-r 395 820 700 1058 무기화학^실험실
-r 700 820 803 1058 화학^시약^보관^실
-r 803 820 905 1058 교사^연구^실
-r 905 820 1115 1058 유기화학^실험실
-r 1405 825 1715 1060 첨단기자재실
+r 190 820 395 1058 강의실#D501
+r 395 820 700 1058 무기화학^실험실#D502
+r 700 820 803 1058 화학^시약^보관^실#D503
+r 803 820 905 1058 교사^연구^실#D504
+r 905 820 1115 1058 유기화학^실험실#D505
+r 1405 825 1715 1060 첨단기자재실#D506
 """),
 ]
+
+# 층마다 안내판 사진의 크기와 자리가 조금씩 달라서, 층을 바꿔도 같은 계단·승강기가 같은 자리에 오도록 맞추는 값.
+# (x 배율, x 옮김, y 배율, y 옮김): 합친 지도에서의 자리 = 배율 × 그림의 숫자 + 옮김. 기준은 본관동 3F.
+ALIGN = {
+    ("본관동", "1F"): (0.9061, 1.8, 0.9321, 489.6),
+    ("본관동", "2F"): (0.9965, -20.6, 1.0066, 128.2),
+    ("본관동", "3F"): (1.0, 0.0, 1.0, 0.0),
+    ("본관동", "4F"): (1.1314, -38.8, 1.1286, -256.2),
+    ("본관동", "5F"): (1.0064, -10.9, 1.0096, 6.1),
+}
+# 실험동 안내판도 층마다 크기가 달라서, 각 층을 실험동 3F 안내판의 숫자로 바꾸는 값 (위와 같은 꼴). 승강기·계단·양 끝으로 맞춤.
+LAB = {
+    "1F": (0.9871, 158.67, 0.9871, 374.19),
+    "2F": (0.75, 484.59, 0.7427, 43.13),
+    "3F": (1.0, 0.0, 1.0, 0.0),
+    "4F": (0.7275, 454.95, 0.6931, 125.1),
+    "5F": (0.8744, 449.54, 0.8877, -77.06),
+}
+LAB_SCALE = 0.58    # 실험동 3F 안내판 → 합친 지도 배율 (실험실 크기가 탐구동 실험실과 비슷해지게 고른 값)
+GAP = 180           # 실험동 동쪽 벽과 탐구동 서쪽 벽 사이 거리 (이 틈에 탐구동 서쪽 계단이 보임)
+LINK = "연결통로"   # 실험동에서 탐구동으로 이어지는 복도의 이름
+WIDTH = 1400        # 합친 지도의 가로 크기
+# 건물 이름표를 적는 자리: 층 → [(이름, 가운데 x, 가운데 y)] (합친 지도에서의 자리). 따로 적지 않은 층은 "" 줄을 씀.
+# 실험동 이름표는 층마다 실험동 위에 저절로 놓음
+CAPTION = {
+    "": [("탐구동", 645, 452), ("창의동", 1095, 196), ("본관동", 750, 1305)],
+    "1F": [("본관동", 586, 955)],
+}
+NUM_BLD = {"A": "본관동", "B": "탐구동", "C": "창의동", "D": "실험동"}   # 호실 번호 첫 글자 → 건물
+DORM_X = 1690       # 본관동 안내판에서 이보다 오른쪽은 기숙사 (1층은 식당 쪽이라 건물 이름을 적지 않음)
 
 # 지도에는 적지만 검색·챗봇에서는 찾지 않는 이름
 SKIP = {"방풍현관", "화단", "홀", "창고", "X", "ROOF", "OPEN", "주출입구", "▲ 주출입구", "연결통로", "로비/복도", "체육관 상부 OPEN", "옥외 데크"}
 ICON = {"@m": "m", "@f": "f", "@e": "e", "@s": "s"}
+MAX_FS = 13.0       # 가장 큰 글자 크기
+NUM_FS = 0.8        # 호실 번호 글자 크기 (방 이름 글자 크기의 몇 배)
 
 
 def _cuts(spec):
@@ -332,7 +374,20 @@ def _names(spec):
 
 
 def _em(text):
-    return sum(1.0 if ord(ch) > 0x2E80 else (0.3 if ch == " " else 0.58) for ch in text)
+    # 글자 너비 어림 (한글 한 자 = 1). 영어 대문자는 숫자·소문자보다 넓고 괄호는 좁음
+    n = 0.0
+    for ch in text:
+        if ord(ch) > 0x2E80:
+            n += 1.0
+        elif ch == " ":
+            n += 0.3
+        elif ch.isupper() or ch == "&":
+            n += 0.68
+        elif ch in "()/.,-":
+            n += 0.38
+        else:
+            n += 0.6
+    return n
 
 
 def _split(text, n):
@@ -349,94 +404,201 @@ def _split(text, n):
     return [x.strip() for x in lines if x.strip()]
 
 
-def _fit(text, w, h):
+def _fit(text, w, h, num=""):
     # 방 안에 들어가는 가장 큰 글자 크기와 줄바꿈. 이름에 ^ 를 넣어 두면 그 자리에서 줄을 바꿈 (예: 물리^R&E실)
+    # 호실 번호(num)가 있으면 이름 아래에 번호 한 줄이 들어갈 자리를 남겨 두고 맞춤. (글자 크기, 줄들, 번호 글자 크기)를 돌려줌
     plain = text.replace("^", "")
-    ok = lambda lines, fs: max(_em(x) for x in lines) * fs <= w - 3.5 and len(lines) * fs * 1.15 <= h - 1.5
+    more = NUM_FS * 1.15 if num else 0          # 번호 줄 높이 (이름 글자 크기의 몇 배)
+    edge = 4.5 if num else 1.5                  # 위아래 테두리와 띄울 틈 (번호가 테두리에 붙어 보이지 않게)
+    ok = lambda lines, fs: max(_em(x) for x in lines) * fs <= w - 3.5 and (len(lines) * 1.15 + more) * fs <= h - edge
     tries = [[plain]] + ([[x.strip() for x in text.split("^")]] if "^" in text else [])
     m = re.fullmatch(r"([A-Z])(\d{3})", plain)
     if m:
         tries.append([m.group(1), m.group(2)])
         w -= 4   # 기숙사 호실 번호는 옆 칸과 붙어 보이지 않게 조금 작게
-    fs = 14.0
+
+    def done(fs, lines):
+        if not num:
+            return fs, lines, 0
+        return fs, lines, max(4.0, math.floor(min(fs * NUM_FS, (w - 6) / _em(num)) * 2) / 2)
+
+    fs = MAX_FS
     while fs >= 7:
         for lines in tries:
             if ok(lines, fs):
-                return fs, lines
+                return done(fs, lines)
         fs -= 0.5
-    fs = 14.0
+    fs = MAX_FS
     while fs >= 4.5:
         for n in range(2, 9):
             lines = _split(plain, n)
             if ok(lines, fs):
-                return fs, lines
+                return done(fs, lines)
         fs -= 0.5
-    return 4.5, _split(plain, max(1, int(math.ceil(_em(plain) * 4.5 / max(w - 2, 4)))))
+    return done(4.5, _split(plain, max(1, int(math.ceil(_em(plain) * 4.5 / max(w - 2, 4))))))
+
+
+def _parse(text):
+    # 한 건물 한 층의 글을 그림 목록으로: (종류, x1, y1, x2, y2, 이름)  원은 (O, cx, cy, r, 종류, 이름)
+    shapes = []
+    for line in text.strip().split("\n"):
+        p = line.split(None, 5)
+        if p[0] in ("R", "K"):
+            a, b = float(p[1]), float(p[2])
+            cuts = _cuts(p[3])
+            names = _names(line.split(None, 4)[4])
+            for k, nm in enumerate(names):
+                kind = ICON.get(nm, "r")
+                nm = "" if nm in ICON else nm
+                if p[0] == "R":
+                    shapes.append((kind, cuts[k], a, cuts[k + 1], b, nm))
+                else:
+                    shapes.append((kind, a, cuts[k], b, cuts[k + 1], nm))
+        elif p[0] == "O":
+            shapes.append(("O", float(p[1]), float(p[2]), float(p[3]), p[4], p[5] if len(p) > 5 else ""))
+        else:
+            shapes.append((p[0], float(p[1]), float(p[2]), float(p[3]), float(p[4]), p[5] if len(p) > 5 else ""))
+    for i0, i1 in ((1, 3), (2, 4)):   # 거의 같은 자리에 있는 선은 한 줄로 맞춰서 방·복도·계단이 틈 없이 붙게 함
+        vals, snap, grp = sorted({s[i] for s in shapes if s[0] != "O" for i in (i0, i1)}), {}, []
+        for v in vals + [None]:
+            if grp and (v is None or v - grp[0] > 7):
+                for g in grp:
+                    snap[g] = round(sum(grp) / len(grp))
+                grp = []
+            if v is not None:
+                grp.append(v)
+        shapes = [s if s[0] == "O" else s[:i0] + (snap[s[i0]],) + s[i0 + 1:i1] + (snap[s[i1]],) + s[i1 + 1:] for s in shapes]
+    return shapes
+
+
+def _move(shapes, al):
+    # 그림의 숫자를 합친 지도에서의 자리로 옮김
+    ax, bx, ay, by = al
+    return [("O", ax * s[1] + bx, ay * s[2] + by, s[3] * (ax + ay) / 2, s[4], s[5]) if s[0] == "O"
+            else (s[0], ax * s[1] + bx, ay * s[2] + by, ax * s[3] + bx, ay * s[4] + by, s[5]) for s in shapes]
+
+
+def _lab_place(shapes, lab, join):
+    # 실험동 한 층을 놓을 자리. 연결통로의 아래 끝(= 실험동 본채의 북쪽 벽)을 탐구동 복도의 북쪽 벽에 맞추고,
+    # 실험동 동쪽 벽을 탐구동 서쪽 벽에서 GAP 만큼 서쪽에 둠. (실험동 3F 숫자 → 합친 지도) 옮김 값 X0, Y0 을 돌려줌
+    lx, lbx, ly, lby = lab
+    link = next(s for s in shapes if s[0] == "c" and s[5] == LINK)
+    east = max(s[3] for s in shapes if s is not link and s[0] != "O")
+    x0 = join[1] - GAP - LAB_SCALE * (lx * east + lbx)
+    y0 = join[2] - LAB_SCALE * (ly * link[4] + lby)
+    return x0, y0
+
+
+def _merge():
+    # 층마다 본관동 안내판과 실험동을 한 자리 틀에 올려놓음: {층: [(안내판, 메모, 그림)]} 과 층 차례
+    raw, order = {}, []
+    for bld, name, note, text in FLOORS:
+        if name not in raw:
+            raw[name] = []
+            order.append(name)
+        raw[name].append((bld, note, _parse(text)))
+    joins, origins = {}, {}
+    for name in order:                                # 탐구동의 연결통로 자리(j)
+        for bld, note, shapes in raw[name]:
+            if (bld, name) in ALIGN:
+                j = next((s for s in _move(shapes, ALIGN[(bld, name)]) if s[0] == "j"), None)
+                if j:
+                    joins[name] = j
+    for name in order:                                # 연결통로가 있는 층의 실험동 자리
+        for bld, note, shapes in raw[name]:
+            if name in LAB and name in joins and any(s[0] == "c" and s[5] == LINK for s in shapes):
+                origins[name] = _lab_place(shapes, LAB[name], joins[name])
+    n = max(1, len(origins))
+    mean = (sum(o[0] for o in origins.values()) / n, sum(o[1] for o in origins.values()) / n)
+    out = {}
+    for name in order:
+        placed = []
+        for bld, note, shapes in raw[name]:
+            if (bld, name) in ALIGN:
+                moved = [s for s in _move(shapes, ALIGN[(bld, name)]) if s[0] != "j"]
+            else:                                     # 실험동: 연결통로가 없는 층(1F)은 다른 층 자리의 평균에 놓음
+                lx, lbx, ly, lby = LAB[name]
+                x0, y0 = origins.get(name, mean)
+                moved = _move(shapes, (LAB_SCALE * lx, LAB_SCALE * lbx + x0, LAB_SCALE * ly, LAB_SCALE * lby + y0))
+                j = joins.get(name)
+                if j and name in origins:             # 연결통로: 실험동 위에서 시작해 탐구동 복도의 북쪽 벽 위를 지나 j 의 오른쪽 끝까지
+                    moved = [(s[0], s[1], s[2], j[3], j[2], s[5]) if s[0] == "c" and s[5] == LINK else s for s in moved]
+            placed.append((bld, note, moved))
+        out[name] = placed
+    return out, order
+
+
+def _bld(src, floor, x, y, num):
+    # 글자 하나가 어느 건물인지 (검색·챗봇에서 "탐구동 3층" 처럼 알려 줄 때 씀). x, y 는 합친 지도(본관동 3F 숫자)에서의 자리
+    if src != "본관동":
+        return src
+    if num:
+        return NUM_BLD.get(num[0], src)
+    if x > DORM_X:
+        return "" if floor == "1F" else "기숙사"
+    if x < 935 and y < 700:
+        return "탐구동"
+    if y < 420:
+        return "창의동"
+    return "본관동"
 
 
 def build():
+    floors, order = _merge()
+    caps = {}
+    for name in order:                                # 건물 이름표: 정해 둔 자리 + 실험동 위
+        caps[name] = list(CAPTION.get(name, CAPTION[""]))
+        for bld, note, shapes in floors[name]:
+            if bld == "실험동":
+                xs = [v for s in shapes if s[0] != "O" for v in (s[1], s[3])]
+                ys = [v for s in shapes if s[0] != "O" for v in (s[2], s[4])]
+                caps[name].append(("실험동", (min(xs) + max(xs)) / 2, min(ys) - 38))
+    xs, ys = [], []
+    for name in order:                                # 모든 층이 같은 틀을 쓰도록 전체 크기를 먼저 잼 (층을 바꿔도 건물이 같은 자리에 있음)
+        for bld, note, shapes in floors[name]:
+            for s in shapes:
+                if s[0] == "O":
+                    xs += [s[1] - s[3], s[1] + s[3]]
+                    ys += [s[2] - s[3], s[2] + s[3]]
+                else:
+                    xs += [s[1], s[3]]
+                    ys += [s[2], s[4]]
+        for cap, cx, cy in caps[name]:
+            ys.append(cy - 22)
+    x0, y0, pad = min(xs), min(ys), 10
+    k = float(WIDTH) / (max(xs) - x0)
+    r1 = lambda v: round(v, 1)
     out = []
-    for bld, name, note, text in FLOORS:
-        shapes = []   # (종류, x1, y1, x2, y2, 이름)  원은 (O, cx, cy, r, 종류, 이름)
-        for line in text.strip().split("\n"):
-            p = line.split(None, 5)
-            if p[0] in ("R", "K"):
-                a, b = float(p[1]), float(p[2])
-                cuts = _cuts(p[3])
-                names = _names(line.split(None, 4)[4])
-                for k, nm in enumerate(names):
-                    kind = ICON.get(nm, "r")
-                    nm = "" if nm in ICON else nm
-                    if p[0] == "R":
-                        shapes.append((kind, cuts[k], a, cuts[k + 1], b, nm))
-                    else:
-                        shapes.append((kind, a, cuts[k], b, cuts[k + 1], nm))
-            elif p[0] == "O":
-                shapes.append(("O", float(p[1]), float(p[2]), float(p[3]), p[4], p[5] if len(p) > 5 else ""))
-            else:
-                shapes.append((p[0], float(p[1]), float(p[2]), float(p[3]), float(p[4]), p[5] if len(p) > 5 else ""))
-        for i0, i1 in ((1, 3), (2, 4)):   # 거의 같은 자리에 있는 선은 한 줄로 맞춰서 방·복도·계단이 틈 없이 붙게 함
-            vals, snap, grp = sorted({s[i] for s in shapes if s[0] != "O" for i in (i0, i1)}), {}, []
-            for v in vals + [None]:
-                if grp and (v is None or v - grp[0] > 7):
-                    for g in grp:
-                        snap[g] = round(sum(grp) / len(grp))
-                    grp = []
-                if v is not None:
-                    grp.append(v)
-            shapes = [s if s[0] == "O" else s[:i0] + (snap[s[i0]],) + s[i0 + 1:i1] + (snap[s[i1]],) + s[i1 + 1:] for s in shapes]
-        xs, ys = [], []
-        for s in shapes:
-            if s[0] == "O":
-                xs += [s[1] - s[3], s[1] + s[3]]
-                ys += [s[2] - s[3], s[2] + s[3]]
-            else:
-                xs += [s[1], s[3]]
-                ys += [s[2], s[4]]
-        x0, y0, pad = min(xs), min(ys), 10
-        k = 1000.0 / (max(xs) - x0)
-        r1 = lambda v: round(v, 1)
-        f = {"b": bld, "n": name, "w": 1000 + pad * 2, "h": int((max(ys) - y0) * k) + pad * 2, "note": note, "c": [], "r": [], "o": [], "t": []}
-        for s in shapes:
-            if s[0] == "O":
-                cx, cy, rr = (s[1] - x0) * k + pad, (s[2] - y0) * k + pad, s[3] * k
-                f["o"].append([r1(cx), r1(cy), r1(rr), s[4]])
-                if s[5]:
-                    nm = s[5].replace("^", "")
-                    fs, lines = _fit(s[5], rr * 1.5, rr * 1.2)
-                    f["t"].append([r1(cx), r1(cy), fs, "|".join(lines), "" if nm in SKIP else nm])
-                continue
-            x, y, w, h = (s[1] - x0) * k + pad, (s[2] - y0) * k + pad, (s[3] - s[1]) * k, (s[4] - s[2]) * k
-            if s[0] == "c":
-                f["c"].append([r1(x), r1(y), r1(w), r1(h)])
-            elif s[0] != "l":
-                f["r"].append([r1(x), r1(y), r1(w), r1(h), s[0]])
-            if s[5]:
-                nm = s[5].replace("^", "")
-                fs, lines = _fit(s[5], w, h)
-                f["t"].append([r1(x + w / 2), r1(y + h / 2), fs, "|".join(lines), "" if nm in SKIP else nm])
+    for name in order:
+        f = {"n": name, "w": WIDTH + pad * 2, "h": int((max(ys) - y0) * k) + pad * 2, "note": " ".join(n for _, n, _ in floors[name] if n),
+             "c": [], "r": [], "o": [], "t": [], "l": []}
+        for cap, cx, cy in caps[name]:
+            f["l"].append([r1((cx - x0) * k + pad), r1((cy - y0) * k + pad), 15, cap])
+        for src, note, shapes in floors[name]:
+            for s in shapes:
+                nm, _, num = s[5].partition("#")
+                plain = nm.replace("^", "")
+                find = "" if plain in SKIP else plain
+                if s[0] == "O":
+                    cx, cy, rr = (s[1] - x0) * k + pad, (s[2] - y0) * k + pad, s[3] * k
+                    f["o"].append([r1(cx), r1(cy), r1(rr), s[4]])
+                    if nm:
+                        fs, lines, nfs = _fit(nm, rr * 1.5, rr * 1.2, num)
+                        f["t"].append([r1(cx), r1(cy), fs, "|".join(lines), find, num, _bld(src, name, s[1], s[2], num), nfs])
+                    continue
+                x, y, w, h = (s[1] - x0) * k + pad, (s[2] - y0) * k + pad, (s[3] - s[1]) * k, (s[4] - s[2]) * k
+                if s[0] == "c":
+                    f["c"].append([r1(x), r1(y), r1(w), r1(h)])
+                elif s[0] != "l":
+                    f["r"].append([r1(x), r1(y), r1(w), r1(h), s[0]])
+                if nm:
+                    fs, lines, nfs = _fit(nm, w, h, num)
+                    f["t"].append([r1(x + w / 2), r1(y + h / 2), fs, "|".join(lines), find, num,
+                                   _bld(src, name, (s[1] + s[3]) / 2, (s[2] + s[4]) / 2, num), nfs])
         out.append(f)
     return out
 
 
+# 층마다 한 장: {"n": 층, "w"·"h": 크기, "c": 복도, "r": 방·계단·화장실, "o": 원, "l": 건물 이름표,
+#              "t": 글자 [가운데 x, 가운데 y, 글자 크기, 줄들("|"로 나눔), 찾을 때 쓰는 이름, 호실 번호, 건물(본관동·탐구동·창의동·실험동·기숙사, 모르면 ""), 번호 글자 크기]}
 MAP = build()
