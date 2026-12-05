@@ -428,6 +428,17 @@ except Exception:
     pass
 
 app = Flask(__name__)
+
+
+@app.after_request
+def safe_headers(resp):
+    # 브라우저 보안 머리말: 다른 사이트가 이 앱을 몰래 틀(iframe)에 넣거나(클릭 가로채기), 파일 종류를 멋대로 짐작하게 하지 못하게 함
+    h = resp.headers
+    h.setdefault("X-Content-Type-Options", "nosniff")
+    h.setdefault("X-Frame-Options", "SAMEORIGIN")
+    h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+    return resp
 app.json.ensure_ascii = False
 KST = ZoneInfo("Asia/Seoul")
 WEEK = "월화수목금토일"
@@ -1053,7 +1064,7 @@ def news_items():
                 title = title[:-len(" - " + src)].strip()
             url = (it.findtext("link") or "").strip()
             key = squash(title)
-            if not url or key in seen or not any(squash(w) in key for w in NEWS_WORDS):
+            if not url.startswith("https://") or key in seen or not any(squash(w) in key for w in NEWS_WORDS):
                 continue
             seen.add(key)
             try:
@@ -2236,7 +2247,9 @@ def test():
     try:
         return jsonify(handle(q, b))
     except Exception as e:
-        return jsonify({"오류": repr(e)})
+        # 오류 내용은 서버 기록(Render Logs)에만 남김. 나이스 연결 오류에는 인증키가 든 주소가 함께 적히므로 화면에 그대로 보여 주면 안 됨
+        print("[오류] /test", repr(e))
+        return jsonify({"오류": "잠시 문제가 생겼어요. 조금 뒤에 다시 해 보세요."}), 500
 
 
 # Render 처럼 "python app.py" 로 켜는 서버와 내 컴퓨터에서 쓰임. Vercel 에서는 이 부분이 실행되지 않음
