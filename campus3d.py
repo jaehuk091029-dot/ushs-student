@@ -371,7 +371,37 @@ flat(560, 470, 1192, 670, "#b8705e", 0.06);            // 붉은 벽돌 광장
 flat(866, 384, 965, 470, "#b8705e", 0.06);
 flat(1080, 410, 1142, 668, "#b8705e", 0.06);
 flat(340, 662, 452, 1185, "#b8705e", 0.06);            // 서쪽 산책길
-flat(1135, 620, 1330, 790, "#686c71", 0.05);           // 동쪽 주차장
+// 동쪽 주차장·코트 옆 길(위성 사진): 주차장 남동쪽 끝은 비스듬한 산비탈(도동신리로 쪽)을 따라 잘림
+function poly(pts, color, lift){
+  var sh = new T.Shape(); pts.forEach(function(p, i){ var x = wx(p[0]), y = -wz(p[1]); if (i) sh.lineTo(x, y); else sh.moveTo(x, y); });
+  var m = new T.Mesh(new T.ShapeGeometry(sh), lam(color)); m.rotation.x = -Math.PI / 2; m.position.y = lift; m.receiveShadow = true; scene.add(m); return m;
+}
+// 굵은 선(길): 점들을 잇는 폭 w(칸) 띠
+function ribbon(pts, w, color, lift){
+  var pos = [], idx = [], h = w * S / 2;
+  pts.forEach(function(p, i){
+    var a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = wx(b[0]) - wx(a[0]), dz = wz(b[1]) - wz(a[1]), l = Math.hypot(dx, dz);
+    var nx = -dz / l * h, nz = dx / l * h, x = wx(p[0]), z = wz(p[1]);
+    pos.push(x + nx, lift, z + nz, x - nx, lift, z - nz);
+    if (i) idx.push(2 * i - 2, 2 * i - 1, 2 * i, 2 * i - 1, 2 * i + 1, 2 * i);
+  });
+  var g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  var m = new T.Mesh(g, lam(color, {side: T.DoubleSide})); m.receiveShadow = true; scene.add(m); return m;
+}
+var EROAD = [[1172, 846], [1120, 930], [1082, 996], [1038, 1106], [990, 1190], [962, 1272]];   // 주차장에서 코트 동쪽을 따라 남서쪽으로 내려가는 길
+poly([[1137, 618], [1340, 618], [1340, 705], [1192, 874], [1137, 874]], "#686c71", 0.05);
+ribbon(EROAD, 36, "#62666b", 0.055);
+flat(938, 697, 962, 899, "#7a7d80", 0.05);              // 풋살장 서쪽 좁은 길
+flat(938, 988, 962, 1268, "#7a7d80", 0.05);             // 농구장 아래로 이어지는 길
+flat(1080, 900, 1122, 942, "#686c71", 0.05);            // 농구장 동쪽 작은 주차 자리
+poly([[965, 992], [1072, 992], [1036, 1100], [1000, 1162], [965, 1162]], "#6d8f4c", 0.045);   // 농구장 아래 풀밭
+(function(){   // 주차 칸 흰 선
+  var lm = lam("#eef0f2"), L = [];
+  for (var x = 1152; x <= 1232; x += 12) L.push([x, 697, x, 727]);
+  for (var x = 1137; x <= 1190; x += 12) L.push([x, 756, x, 784]);
+  for (var y = 905; y <= 940; y += 11) L.push([1084, y, 1112, y]);
+  L.forEach(function(l){ var w = Math.max(.12, (l[2] - l[0]) * S), d = Math.max(.12, (l[3] - l[1]) * S); var m = new T.Mesh(new T.PlaneGeometry(w, d), lm); m.rotation.x = -Math.PI / 2; m.position.set(wx((l[0] + l[2]) / 2), .07, wz((l[1] + l[3]) / 2)); scene.add(m); });
+})();
 flat(1338, 470, 1440, 650, "#7a5a3c", 0.05, "텃밭");
 for (var i = 0; i < 6; i++) flat(1346, 482 + i * 28, 1432, 494 + i * 28, "#5f8a3c", 0.07);
 var garden = flat(690, 488, 882, 628, "#6d9a4f", 0.08, "노벨공원");
@@ -674,7 +704,16 @@ function forest(x1, y1, x2, y2, n){ for (var i = 0; i < n; i++) TREES.pine.push(
 forest(-700, -200, 240, 1150, COARSE ? 380 : 600);
 forest(-300, -900, 1700, 25, COARSE ? 420 : 700);
 forest(1345, 30, 1700, 460, COARSE ? 90 : 150);
-forest(960, 1000, 1250, 1250, 40);
+// 코트 동쪽 길과 산비탈 사이 숲(길 위엔 나무 없음)
+(function(){
+  function eastOfRoad(x, y){ for (var i = 1; i < EROAD.length; i++){ var a = EROAD[i - 1], b = EROAD[i]; if (y >= a[1] && y <= b[1]){ var t = (y - a[1]) / (b[1] - a[1]); return x > a[0] + (b[0] - a[0]) * t + 26; } } return false; }
+  for (var i = 0, n = 0; i < 900 && n < (COARSE ? 70 : 110); i++){
+    var x = 940 + rnd() * 480, y = 846 + rnd() * 440;
+    if (!eastOfRoad(x, y) || y < 874) continue;
+    TREES.pine.push([x, y, .7 + rnd() * .6]); n++;
+  }
+  [[985, 1030], [1000, 1080], [975, 1130], [1030, 1010]].forEach(function(p){ TREES.round.push(p); });
+})();
 forest(1500, 300, 1900, 1400, COARSE ? 80 : 140);
 forest(-300, 1310, 1100, 1700, COARSE ? 60 : 110);
 (function(){
