@@ -2252,6 +2252,112 @@ def test():
         return jsonify({"오류": "잠시 문제가 생겼어요. 조금 뒤에 다시 해 보세요."}), 500
 
 
+# ---------- 보안 감시 (12/7) ----------
+# 수상한 요청(관리용 주소 찔러보기, 스크립트 끼워 넣기, 짧은 시간에 너무 많은 요청, 이상한 내용으로 거절된 요청)만 골라
+# 시각 · IP · 브라우저(User-Agent) · 주소를 메모리에 최근 1000개까지 적어 둔다. 평범한 요청은 적지 않는다.
+# 서버가 다시 켜지면 지워지므로, 게시판(앱스크립트)이 10분마다 /sec/events 로 가져가 마스터 전용 '보안 감시' 화면과 시트에 보관한다.
+# /sec/events 는 게시판 코드에만 적힌 열쇠가 있어야 열린다(여기에는 그 열쇠의 해시만 둔다).
+import hmac
+from collections import deque
+
+SEC_HASH = "19ade067faaaa08335e4e3d78dbbe9c618936fa89d091d7e780b44c743d3b121"
+SEC_LOG = deque(maxlen=1000)
+SEC_LOCK = threading.Lock()
+SEC_RATE = {}          # IP → [이 분(分) 번호, 요청 수, 이미 적었는지]
+SEC_SEQ = [0]
+SEC_PATH = re.compile(r"(\.env|\.git|wp-|wordpress|phpmyadmin|\.php|/admin|/config|/etc/passwd|\.\./|%2e%2e|/server-status|\.aspx?|/cgi-bin|/\.aws|/actuator|/vendor/)", re.I)
+SEC_INJ = re.compile(r"(<\s*script|javascript:|on(error|load|mouseover)\s*=|<\s*iframe|union\s+select|'\s*or\s+'?1'?\s*=\s*'?1|;\s*drop\s+table|\$\{jndi:|\{\{.*\}\}|__proto__)", re.I)
+SEC_BOT = re.compile(r"(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|acunetix|burp|headlesschrome|zap/)", re.I)
+SEC_SKIP = ("/cron/", "/api/push/blob", "/api/push/restore", "/api/quiz/push", "/api/quiz/ping", "/skill", "/sec/events")   # 서버끼리 부르는 주소는 요청 수를 세지 않음
+
+
+def sec_ip():
+    # Render 는 앞단 프록시를 거치므로 진짜 주소는 X-Forwarded-For 의 맨 앞에 있다 (학교 와이파이면 모두 같은 학교 주소로 보일 수 있음)
+    xf = request.headers.get("X-Forwarded-For", "")
+    return (xf.split(",")[0].strip() or request.remote_addr or "")[:64]
+
+
+def sec_note(kind, detail=""):
+    try:
+        SEC_SEQ[0] += 1
+        ev = {"i": SEC_SEQ[0], "t": datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S"), "k": kind,
+              "ip": sec_ip(), "ua": (request.headers.get("User-Agent") or "")[:300],
+              "lang": (request.headers.get("Accept-Language") or "")[:40],
+              "m": request.method, "p": request.full_path.rstrip("?")[:300], "d": str(detail)[:300], "s": INSTANCE}
+        with SEC_LOCK:
+            SEC_LOG.append(ev)
+        print("[보안]", kind, ev["ip"], ev["p"][:120])
+    except Exception:
+        pass
+
+
+@app.before_request
+def sec_watch():
+    try:
+        path = request.path or ""
+        if path.startswith(SEC_SKIP):
+            return None
+        full = request.full_path or ""
+        try:
+            from urllib.parse import unquote
+            full_d = unquote(unquote(full))
+        except Exception:
+            full_d = full
+        if SEC_PATH.search(full_d):
+            sec_note("scan", "관리용·숨은 파일 주소를 찔러봄")
+        elif SEC_INJ.search(full_d):
+            sec_note("inject", "주소에 스크립트·SQL 끼워 넣기 모양")
+        elif request.method == "POST" and request.content_length and request.content_length < 200000:
+            body = request.get_data(cache=True, as_text=True) or ""
+            if SEC_INJ.search(body):
+                sec_note("inject", "보낸 내용에 스크립트·SQL 끼워 넣기 모양: " + body[:120])
+        ua = request.headers.get("User-Agent") or ""
+        if SEC_BOT.search(ua):
+            sec_note("bot", "해킹 도구·자동 프로그램 이름: " + SEC_BOT.search(ua).group(0))
+        ip, minute = sec_ip(), int(time.time() // 60)
+        with SEC_LOCK:
+            r = SEC_RATE.get(ip)
+            if not r or r[0] != minute:
+                if len(SEC_RATE) > 5000:
+                    SEC_RATE.clear()
+                r = SEC_RATE[ip] = [minute, 0, False]
+            r[1] += 1
+            spike = r[1] > 150 and not r[2]
+            if spike:
+                r[2] = True
+        if spike:
+            sec_note("rate", "1분에 150번 넘게 요청")
+    except Exception:
+        pass
+    return None
+
+
+@app.after_request
+def sec_after(resp):
+    try:
+        p = request.path or ""
+        if p.startswith("/api/") and resp.status_code in (400, 403, 405, 413, 429) and not p.startswith(SEC_SKIP):
+            sec_note("bad", "거절된 요청 %d" % resp.status_code)
+    except Exception:
+        pass
+    return resp
+
+
+@app.route("/sec/events", methods=["GET"])
+def sec_events():
+    k = request.headers.get("X-Sec-Key", "")
+    if not k or not hmac.compare_digest(hashlib.sha256(k.encode()).hexdigest(), SEC_HASH):
+        sec_note("key", "보안 기록 주소를 열쇠 없이 열려고 함")
+        return "", 404
+    try:
+        since = int(request.args.get("since", "0"))
+    except ValueError:
+        since = 0
+    with SEC_LOCK:
+        out = [e for e in SEC_LOG if e["i"] > since or e["s"] != request.args.get("s", "")]
+    return jsonify({"s": INSTANCE, "n": SEC_SEQ[0], "ev": out[-500:]}), 200, {"Cache-Control": "no-store"}
+
+
 # Render 처럼 "python app.py" 로 켜는 서버와 내 컴퓨터에서 쓰임. Vercel 에서는 이 부분이 실행되지 않음
 # Render 는 PORT 라는 이름으로 문 번호를 정해 주므로 그 번호를 받아 씀 (없으면 5000)
 if __name__ == "__main__":

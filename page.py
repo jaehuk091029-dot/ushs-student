@@ -236,7 +236,7 @@ footer a{text-decoration:underline}
   </section>
   <section id="s-conn" class="wide" hidden><div class="shead"><h3><i>AI</i> 커넥터</h3></div><div id="conn"></div></section>
   <section id="s-more" class="wide" hidden><div class="shead"><h3>링크 모음</h3></div><div id="more"></div></section>
-  <footer>학생들이 편하게 쓰도록 만든 안내 페이지이며, 학교 공식 홈페이지가 아닙니다.<br>급식: 나이스 교육정보 개방 포털 · 학사일정: 학교 학사일정표, 나이스 · 기사: 구글 뉴스</footer>
+  <footer>학생들이 편하게 쓰도록 만든 안내 페이지이며, 학교 공식 홈페이지가 아닙니다. 해킹 같은 이상한 접근은 보안을 위해 시각·IP·브라우저 정보와 함께 기록돼요.<br>급식: 나이스 교육정보 개방 포털 · 학사일정: 학교 학사일정표, 나이스 · 기사: 구글 뉴스</footer>
 </div>
 
 <script>
@@ -1109,7 +1109,7 @@ footer{padding:18px 16px 28px; font-size:12.5px; color:#777}
   <a class="go" href="__QUIZ__" target="_blank" rel="noopener noreferrer">울곽 퀴즈 하러 가기 ›</a>
   <p class="note">이 기기의 알림 주소와, 계정 대신 쓰는 무작위 번호만 학교 앱 서버에 저장해요. 이름·학번·메일 주소는 받지 않아요.<br>알림이 오려면 울곽 퀴즈의 '내 기록 → 휴대폰 알림'이 켜져 있어야 해요. 모든 기기에서 끄려면 거기서 끄고, 이 휴대폰만 끄려면 위의 '이 휴대폰에서는 그만 받기'를 누르세요.</p>
 </main>
-<footer>학생들이 편하게 쓰도록 만든 안내 페이지이며, 학교 공식 홈페이지가 아닙니다.</footer>
+<footer>학생들이 편하게 쓰도록 만든 안내 페이지이며, 학교 공식 홈페이지가 아닙니다. 해킹 같은 이상한 접근은 보안을 위해 시각·IP·브라우저 정보와 함께 기록돼요.</footer>
 <script>
 (function(){
   // 울곽 퀴즈(게시판)에서 동의를 받은 뒤 열리는 페이지. 주소의 p = 계정 대신 쓰는 번호. 이 휴대폰의 알림 구독을 그 번호에 이어 둔다.
