@@ -113,6 +113,7 @@ function wz(py){ return (py - CY) * S; }
 
 var STAIR = {x1: wx(574), x2: wx(612), z1: wz(300), z2: wz(352), top: FH};   // 계단: z2(남쪽, 땅) → z1(북쪽, 테라스)
 var STAIR2 = {x1: wx(888), x2: wx(934), z1: wz(283), z2: wz(305)};   // 공터 북쪽 계단: z1(북쪽, 언덕 위) → z2(남쪽, 공터)
+var BANK = {x1: wx(672), x2: wx(888), z1: wz(283), z2: wz(332)};   // 공터 북쪽 비탈 잔디밭: z1(언덕 끝, 한 층 높이) → z2(공터 바닥)
 var TERR = {x1: wx(556), x2: wx(627), z1: wz(246), z2: wz(300)};
 // 땅이 한 층 높은 곳(뒤쪽 언덕, 본관동·탐구동 사이 공터는 땅 높이): 본관동·실험동·체육관·식당 말고는 1층이 땅에 묻혀 2층부터 보임(평면도에 1층이 없음).
 // 실험동도 앞(남쪽)은 1층이 보이고 뒤쪽 반은 땅에 묻힘([250, 20, 612, 241]).
@@ -125,6 +126,7 @@ function walkH(x, z){
   if (onPlat(x, z)) return FH;
   if (x > STAIR.x1 && x < STAIR.x2 && z > STAIR.z1 && z < STAIR.z2) return STAIR.top * (STAIR.z2 - z) / (STAIR.z2 - STAIR.z1);
   if (x > TERR.x1 && x < TERR.x2 && z > TERR.z1 && z < TERR.z2) return FH;
+  if (x > BANK.x1 && x < BANK.x2 && z > BANK.z1 && z < BANK.z2) return FH * (BANK.z2 - z) / (BANK.z2 - BANK.z1);
   if (x > STAIR2.x1 && x < STAIR2.x2 && z > STAIR2.z1 && z < STAIR2.z2) return FH * (STAIR2.z2 - z) / (STAIR2.z2 - STAIR2.z1);
   return 0;
 }
@@ -526,9 +528,16 @@ BUILDINGS.forEach(function(b){ addBox(b[0], b[1], b[2], b[3], b[4], b[5], b[6], 
     m.position.set((r.x1 + r.x2) / 2, FH / 2, (r.z1 + r.z2) / 2); m.receiveShadow = true; m.castShadow = true; scene.add(m);
     BOXES.push([r.x1, r.z1, r.x2, r.z2]); BOXES[BOXES.length - 1].terrace = true;
   });
-  [[672, 290, 868, 330], [1180, 200, 1300, 255], [1180, 322, 1300, 392]].forEach(function(b){   // 화단(2층 평면도)
+  [[1180, 200, 1300, 255], [1180, 322, 1300, 392]].forEach(function(b){   // 화단(2층 평면도)
     var gm = new T.Mesh(new T.PlaneGeometry((b[2] - b[0]) * S, (b[3] - b[1]) * S), gardenM); gm.rotation.x = -Math.PI / 2; gm.position.set(wx((b[0] + b[2]) / 2), walkH(wx((b[0] + b[2]) / 2), wz((b[1] + b[3]) / 2)) + .06, wz((b[1] + b[3]) / 2)); gm.receiveShadow = true; scene.add(gm);
   });
+  // 공터 북쪽 비탈 잔디밭(계단 서쪽): 언덕 끝에서 공터 바닥까지 기울어진 풀밭
+  (function(){
+    var w = BANK.x2 - BANK.x1, len = BANK.z2 - BANK.z1;
+    var sh = new T.Shape(); sh.moveTo(0, 0); sh.lineTo(len, 0); sh.lineTo(0, FH); sh.lineTo(0, 0);
+    var eg = new T.ExtrudeGeometry(sh, {depth: w, bevelEnabled: false}); eg.rotateY(-Math.PI / 2);
+    var m = new T.Mesh(eg, [lam("#b9b2a5"), gardenM]); m.position.set(BANK.x2, 0, BANK.z1); m.receiveShadow = true; scene.add(m);
+  })();
   // 공터 북쪽: 언덕에서 내려오는 계단 12단 + 양옆 손잡이, 언덕 끝 난간, 파란 복도 아래 뚫린 통로(기둥·천장)
   var stM = lam("#d3cdc3"), noM = lam("#a9a298"), rlM = lam("#e8e8e4");
   var sw2 = STAIR2.x2 - STAIR2.x1, sl = STAIR2.z2 - STAIR2.z1, scx = (STAIR2.x1 + STAIR2.x2) / 2;
