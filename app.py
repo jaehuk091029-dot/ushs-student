@@ -1631,6 +1631,7 @@ def merge_blob(text, source=""):
                 copy_pick(cur, s)
         for k in data.get("sent", []):
             SENT[str(k)] = True
+        sec_merge(data.get("sec"))
         for s in data.get("quiz", []):   # 울곽 퀴즈 알림. 지금 서버에 있는 것(새로 이은 번호)이 보관된 것보다 앞섬
             pid = str(s.get("p") or "")
             if valid_sub(s) and QUIZ_ID.match(pid) and len(QSUBS) < 3000 and not is_gone(s["endpoint"], s.get("t")):
@@ -1803,9 +1804,12 @@ def handoff():
     while TICK["sending"] and time.time() < end - 16:   # 보내는 중이던 알림은 조금 기다려 마저 보냄
         time.sleep(0.5)
     with PUSH_LOCK:
-        if not SUBS and not QSUBS and not GONE:
+        if not SUBS and not QSUBS and not GONE and not SEC_LOG:
             return
-        text = "handoff\n" + fernet().encrypt(push_state().encode()).decode() + "\n"
+        st = json.loads(push_state())
+        with SEC_LOCK:
+            st["sec"] = list(SEC_LOG)[-500:]   # 보안 기록도 새 서버에 넘김 (게시판이 아직 못 가져간 기록이 재시작으로 사라지지 않게, 12/7)
+        text = "handoff\n" + fernet().encrypt(json.dumps(st, ensure_ascii=False).encode()).decode() + "\n"
     while time.time() < end - 1:
         try:
             r = requests.post(SELF_URL + "/api/push/restore?from=" + INSTANCE, data=text.encode(),
@@ -2400,6 +2404,26 @@ def sec_render_check(path, ua):
     if ip.startswith(("127.", "10.", "192.168.", "::1")) or re.match(r"^172\.(1[6-9]|2\d|3[01])\.", ip):
         return True
     return path == "/" and ua.startswith("Go-http-client/")
+
+
+def sec_merge(evs):
+    # 꺼지는 예전 서버가 넘겨준 보안 기록을 이 서버 번호로 다시 매겨 붙임 (게시판은 서버가 바뀌면 새 서버 기록을 처음부터 가져감)
+    if not isinstance(evs, list):
+        return
+    with SEC_LOCK:
+        have = {(e.get("t"), e.get("p"), e.get("ip"), e.get("k")) for e in SEC_LOG}
+        for e in evs[-500:]:
+            if not isinstance(e, dict) or e.get("s") == INSTANCE:
+                continue
+            key = (e.get("t"), e.get("p"), e.get("ip"), e.get("k"))
+            if key in have:
+                continue
+            have.add(key)
+            SEC_SEQ[0] += 1
+            x = {k: str(e.get(k, ""))[:340] for k in ("t", "k", "ip", "ua", "lang", "m", "p", "d")}
+            x.update(i=SEC_SEQ[0], s=INSTANCE)
+            x["d"] = (x["d"] + " (재시작 전 서버 기록)")[:360]
+            SEC_LOG.append(x)
 
 
 @app.before_request
