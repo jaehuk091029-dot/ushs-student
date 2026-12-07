@@ -447,6 +447,18 @@ app.json.ensure_ascii = False
 KST = ZoneInfo("Asia/Seoul")
 WEEK = "월화수목금토일"
 cache = {}  # 같은 질문은 30분 동안 나이스에 다시 묻지 않음
+NEIS_CACHE_MAX = 3000   # 날짜를 하나씩 바꿔 가며 마구 물어 메모리를 채우는 공격(12/7 찾음)을 막는 상한
+
+
+def cache_trim():
+    # 30분 지난 나이스 답부터 버리고, 그래도 많으면 나이스 답을 모두 비움 (바로가기·기사 목록은 남김)
+    now = time.time()
+    for k in [k for k, v in list(cache.items()) if isinstance(v, tuple) and k not in ("links", "news") and now - v[0] > 1800]:
+        cache.pop(k, None)
+    if len(cache) > NEIS_CACHE_MAX:
+        for k in [k for k in list(cache) if k not in ("links", "news", "links-busy")]:
+            cache.pop(k, None)
+        sec_note("rate", "나이스 질문 보관함이 %d개를 넘음 (날짜를 바꿔 가며 마구 묻는 공격 의심)" % NEIS_CACHE_MAX)
 
 
 # ---------- 기본 도구 ----------
@@ -469,6 +481,8 @@ def neis(service, params, with_school=True):
         q["KEY"] = NEIS_KEY
     key = service + str(sorted(q.items()))
     hit = cache.get(key)
+    if not hit and len(cache) > NEIS_CACHE_MAX:
+        cache_trim()
     if hit and time.time() - hit[0] < 1800:
         return hit[1]
     try:
@@ -1164,7 +1178,11 @@ def api_meal():
     d = request.args.get("d", "")
     if re.fullmatch(r"\d{8}", d):
         try:
-            day = datetime.strptime(d, "%Y%m%d").date()
+            want = datetime.strptime(d, "%Y%m%d").date()
+            if abs((want - today()).days) <= 400:   # 1년 남짓 앞뒤만 (아주 먼 날짜를 마구 물어 나이스·메모리를 바닥내지 못하게)
+                day = want
+            else:
+                sec_note("odd", "급식 날짜를 아주 멀리 물음: " + d)
         except ValueError:
             pass
     diff = (day - today()).days
@@ -2328,6 +2346,9 @@ def sec_watch():
     try:
         path = request.path or ""
         if path.startswith(SEC_SKIP):
+            # 서버끼리 부르는 주소: 요청 수는 세지 않지만, 게시판만 부르는 알림 주소를 다른 곳(브라우저·curl 등)에서 부르면 적어 둔다
+            if path in ("/api/quiz/push", "/api/quiz/ping") and "Google-Apps-Script" not in (request.headers.get("User-Agent") or ""):
+                sec_note("forge", "게시판 서버만 부르는 알림 주소를 다른 곳에서 부름")
             return None
         full = request.full_path or ""
         try:
@@ -2370,6 +2391,8 @@ def sec_after(resp):
         p = request.path or ""
         if p.startswith("/api/") and resp.status_code in (400, 403, 405, 413, 429) and not p.startswith(SEC_SKIP):
             sec_note("bad", "거절된 요청 %d" % resp.status_code)
+        elif p == "/api/push/restore" and resp.status_code == 400 and push_on():
+            sec_note("forge", "알림 구독 보관 묶음을 열쇠 없이 되돌리려 함 (위조 묶음)")
     except Exception:
         pass
     return resp
