@@ -26,6 +26,7 @@ GitHub 에서 이 파일을 고치고 저장(Commit)하면 1분쯤 뒤 챗봇에
 
 import base64
 import csv
+import gzip
 import hashlib
 import io
 import json
@@ -67,6 +68,7 @@ try:
 except Exception:
     QUIZ_ART = {}
 from mapdata import MAP
+from campus3d import CAMPUS_PAGE
 
 # ======================================================================
 # 설정
@@ -2372,6 +2374,28 @@ def quiz_push():
 @app.route("/api/map", methods=["GET"])
 def api_map():
     return jsonify(MAP), 200, {"Cache-Control": "public, max-age=3600"}
+
+
+# 3D 학교(/3d): 화면은 campus3d.py, three.js 는 vendor/ 에 둔 묶음을 이 서버가 직접 줌(다른 사이트(CDN)에 기대지 않음).
+# 한 번 읽어 gzip 으로 줄여 두고(600KB → 150KB), 브라우저가 받을 수 있으면 줄인 것을 줌. 주소에 ?v= 가 붙어 있어 오래 보관해도 됨
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "three-campus.min.js"), "rb") as _f:
+    THREE_JS = _f.read()
+THREE_JS_GZ = gzip.compress(THREE_JS, 9)
+
+
+@app.route("/3d", methods=["GET"])
+@app.route("/3d/", methods=["GET"])
+def campus_3d():
+    return CAMPUS_PAGE, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache"}
+
+
+@app.route("/3d/three.js", methods=["GET"])
+def campus_three():
+    hd = {"Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "public, max-age=2592000, immutable", "Vary": "Accept-Encoding"}
+    if "gzip" in (request.headers.get("Accept-Encoding") or ""):
+        hd["Content-Encoding"] = "gzip"
+        return THREE_JS_GZ, 200, hd
+    return THREE_JS, 200, hd
 
 
 @app.route("/api/news", methods=["GET"])

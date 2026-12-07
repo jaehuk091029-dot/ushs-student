@@ -222,7 +222,7 @@ footer a{text-decoration:underline}
     <section id="s-events" hidden><div class="shead"><h3>행사</h3></div><div id="events"></div></section>
     <section id="s-promo" hidden><div class="shead"><h3>소식</h3></div><div id="promo"></div></section>
   </div>
-  <section id="s-map" class="wide" hidden><div class="shead"><h3><i>학교</i> 지도</h3></div>
+  <section id="s-map" class="wide" hidden><div class="shead"><h3><i>학교</i> 지도</h3><a href="/3d">🏫 3D로 보기 ⟩</a></div>
     <div class="ftabs" id="ftabs" role="tablist"></div>
     <div id="mapbox"></div>
     <div class="legend">
@@ -609,8 +609,17 @@ footer a{text-decoration:underline}
   }
   function loadMap(){
     // 지도는 거의 안 바뀜: 서버가 정한 한 시간 보관을 그대로 씀 (최적화 12/7. 예전엔 cache:no-store 로 매번 받았음)
-    return fetch("/api/map?v=2").then(function(r){ return r.json(); }).then(function(d){ MAP = d || []; $("s-map").hidden = !MAP.length; drawMap(); }).catch(function(){ $("s-map").hidden = true; });
+    return fetch("/api/map?v=2").then(function(r){ return r.json(); }).then(function(d){ MAP = d || []; $("s-map").hidden = !MAP.length; drawMap(); roomHash(); }).catch(function(){ $("s-map").hidden = true; });
   }
+  // 3D 학교(/3d)에서 교실을 누르면 /#room=층번호.글자번호 로 옴 → 그 층을 열고 그 방에 표시
+  function roomHash(){
+    var m = /^#room=(\d+)\.(\d+)$/.exec(location.hash), f = m && MAP[+m[1]];
+    if (!f || !f.t[+m[2]]) return;
+    floorNow = +m[1]; hitRoom = +m[2]; drawMap();
+    setTimeout(function(){ go("s-map"); }, 60);
+    setTimeout(function(){ go("s-map"); }, 1200);   // 위쪽 급식·일정이 늦게 채워져 자리가 밀리면 한 번 더 맞춤
+  }
+  addEventListener("hashchange", function(){ if (MAP.length) roomHash(); });
 
   // ----- 급식 알림 -----
   // 이 기기의 구독을 열 때마다 서버에 다시 알려 줌(서버가 다시 켜져도 살아 있게). 서버가 '끝난 주소'라고 답하면
