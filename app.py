@@ -2323,9 +2323,25 @@ SEC_SKIP = ("/cron/", "/api/push/blob", "/api/push/restore", "/api/quiz/push", "
 
 
 def sec_ip():
-    # Render 는 앞단 프록시를 거치므로 진짜 주소는 X-Forwarded-For 의 맨 앞에 있다 (학교 와이파이면 모두 같은 학교 주소로 보일 수 있음)
-    xf = request.headers.get("X-Forwarded-For", "")
-    return (xf.split(",")[0].strip() or request.remote_addr or "")[:64]
+    # 보안(12/7 실제로 확인): X-Forwarded-For 의 맨 앞은 보내는 사람이 마음대로 적을 수 있다(Render 는 지우지 않고 뒤에 붙이기만 함).
+    # 그래서 Render 앞단(Cloudflare)이 덮어쓰는 True-Client-IP 를 먼저 보고, 없으면 X-Forwarded-For 의 '끝에서 두 번째'(Cloudflare 가 본 주소)를 쓴다.
+    # (학교 와이파이면 모두 같은 학교 주소로 보일 수 있음)
+    tc = (request.headers.get("True-Client-IP") or request.headers.get("CF-Connecting-IP") or "").strip()
+    if tc:
+        return tc[:64]
+    parts = [x.strip() for x in request.headers.get("X-Forwarded-For", "").split(",") if x.strip()]
+    if len(parts) >= 2:
+        return parts[-2][:64]
+    return (parts[0] if parts else (request.remote_addr or ""))[:64]
+
+
+def sec_fake_ip():
+    # 보내는 사람이 X-Forwarded-For 맨 앞에 적은 주소가 진짜 주소와 다르면 그 값(IP 를 꾸미려 한 흔적)
+    try:
+        first = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()[:64]
+        return first if first and first != sec_ip() else ""
+    except Exception:
+        return ""
 
 
 SEC_CAPN = {}   # (IP, 종류, 10분 번호) → 적은 수. 한 사람이 같은 종류로 1000칸을 채워 다른 증거를 밀어내지 못하게 20개까지
@@ -2348,6 +2364,9 @@ def sec_note(kind, detail=""):
               "ip": sec_ip(), "ua": (request.headers.get("User-Agent") or "")[:300],
               "lang": (request.headers.get("Accept-Language") or "")[:40],
               "m": request.method, "p": request.full_path.rstrip("?")[:300], "d": str(detail)[:300], "s": INSTANCE}
+        fk = sec_fake_ip()
+        if fk:
+            ev["d"] = (ev["d"] + " · IP 를 " + fk + " 로 꾸미려 함")[:340]
         with SEC_LOCK:
             SEC_LOG.append(ev)
         print("[보안]", kind, ev["ip"], ev["p"][:120])
@@ -2373,6 +2392,14 @@ def sec_newsub_ok():
     if n == SEC_NEWSUB_MAX + 1:
         sec_note("rate", "10분에 알림 구독을 %d개 넘게 새로 만들려 함 (자리 채우기 공격)" % SEC_NEWSUB_MAX)
     return n <= SEC_NEWSUB_MAX
+
+
+def sec_render_check(path, ua):
+    # Render 가 서버가 살아 있는지 보는 요청(안쪽 주소에서, 또는 Go 프로그램이 첫 화면만 봄)은 공격이 아님 (12/7 실제 기록에서 확인)
+    ip = sec_ip()
+    if ip.startswith(("127.", "10.", "192.168.", "::1")) or re.match(r"^172\.(1[6-9]|2\d|3[01])\.", ip):
+        return True
+    return path == "/" and ua.startswith("Go-http-client/")
 
 
 @app.before_request
@@ -2405,7 +2432,7 @@ def sec_watch():
             sec_note("ai", "AI 도구 이름: " + SEC_AI.search(ua).group(0))
         elif SEC_BOT.search(ua):
             sec_note("bot", "해킹 도구·자동 프로그램 이름: " + SEC_BOT.search(ua).group(0))
-        elif (not ua.strip() or SEC_SCRIPT.search(ua)) and path != "/status":   # /status 는 GitHub Actions 가 curl 로 서버를 깨우는 곳
+        elif (not ua.strip() or SEC_SCRIPT.search(ua)) and path != "/status" and not sec_render_check(path, ua):   # /status 는 GitHub Actions 가 curl 로 서버를 깨우는 곳
             sec_note("script", "브라우저가 아닌 프로그램으로 접속: " + (ua[:60] or "(이름 없음)"))
         ip, minute = sec_ip(), int(time.time() // 60)
         with SEC_LOCK:
