@@ -112,8 +112,8 @@ function wx(px){ return (px - CX) * S; }
 function wz(py){ return (py - CY) * S; }
 
 var STAIR = {x1: wx(574), x2: wx(612), z1: wz(300), z2: wz(352), top: FH};   // 계단: z2(남쪽, 땅) → z1(북쪽, 테라스)
-var STAIR2 = {x1: wx(888), x2: wx(934), z1: wz(283), z2: wz(305)};   // 공터 북쪽 계단: z1(북쪽, 언덕 위) → z2(남쪽, 공터)
-var BANK = {x1: wx(672), x2: wx(888), z1: wz(283), z2: wz(332)};   // 공터 북쪽 비탈 잔디밭: z1(언덕 끝, 한 층 높이) → z2(공터 바닥)
+var STAIR2 = {x1: wx(888), x2: wx(934), z1: wz(283), z2: wz(332)};   // 공터 북쪽 계단: z1(북쪽, 언덕 위) → z2(남쪽, 공터)
+var BANK = {x1: wx(672), x2: wx(888), z1: wz(283), z2: wz(332)};   // 공터 북쪽 비탈 잔디밭(계단과 같은 길이·기울기): z1(언덕 끝, 한 층 높이) → z2(공터 바닥)
 var TERR = {x1: wx(556), x2: wx(627), z1: wz(246), z2: wz(300)};
 // 땅이 한 층 높은 곳(뒤쪽 언덕, 본관동·탐구동 사이 공터는 땅 높이): 본관동·실험동·체육관·식당 말고는 1층이 땅에 묻혀 2층부터 보임(평면도에 1층이 없음).
 // 실험동도 앞(남쪽)은 1층이 보이고 뒤쪽 반은 땅에 묻힘([250, 20, 612, 241]).
@@ -538,13 +538,13 @@ BUILDINGS.forEach(function(b){ addBox(b[0], b[1], b[2], b[3], b[4], b[5], b[6], 
     var eg = new T.ExtrudeGeometry(sh, {depth: w, bevelEnabled: false}); eg.rotateY(-Math.PI / 2);
     var m = new T.Mesh(eg, [lam("#b9b2a5"), gardenM]); m.position.set(BANK.x2, 0, BANK.z1); m.receiveShadow = true; scene.add(m);
   })();
-  // 공터 북쪽: 언덕에서 내려오는 계단 12단 + 양옆 손잡이, 언덕 끝 난간, 파란 복도 아래 뚫린 통로(기둥·천장)
+  // 공터 북쪽: 언덕에서 내려오는 계단 16단(잔디 비탈과 같은 길이) + 양옆 손잡이, 언덕 끝 난간, 파란 복도 아래 뚫린 통로(기둥·천장)
   var stM = lam("#d3cdc3"), noM = lam("#a9a298"), rlM = lam("#e8e8e4");
   var sw2 = STAIR2.x2 - STAIR2.x1, sl = STAIR2.z2 - STAIR2.z1, scx = (STAIR2.x1 + STAIR2.x2) / 2;
-  for (var k = 0; k < 12; k++){
-    var hh = FH / 12 * (k + 1), zz = STAIR2.z2 - sl / 12 * (k + .5);
-    var sb = new T.Mesh(new T.BoxGeometry(sw2, hh, sl / 12), stM); sb.position.set(scx, hh / 2, zz); sb.castShadow = sb.receiveShadow = true; scene.add(sb);
-    var nb = new T.Mesh(new T.BoxGeometry(sw2, .05, .12), noM); nb.position.set(scx, hh + .02, zz + sl / 24 - .06); scene.add(nb);
+  for (var k = 0; k < 16; k++){
+    var hh = FH / 16 * (k + 1), zz = STAIR2.z2 - sl / 16 * (k + .5);
+    var sb = new T.Mesh(new T.BoxGeometry(sw2, hh, sl / 16), stM); sb.position.set(scx, hh / 2, zz); sb.castShadow = sb.receiveShadow = true; scene.add(sb);
+    var nb = new T.Mesh(new T.BoxGeometry(sw2, .05, .12), noM); nb.position.set(scx, hh + .02, zz + sl / 32 - .06); scene.add(nb);
   }
   [STAIR2.x1 + .25, STAIR2.x2 - .25].forEach(function(x){
     var len = Math.hypot(sl, FH), r = new T.Mesh(new T.BoxGeometry(.08, .08, len), rlM); r.position.set(x, FH / 2 + 1, (STAIR2.z1 + STAIR2.z2) / 2); r.rotation.x = Math.atan2(FH, sl); scene.add(r);
