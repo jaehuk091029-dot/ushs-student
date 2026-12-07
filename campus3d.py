@@ -112,6 +112,7 @@ function wx(px){ return (px - CX) * S; }
 function wz(py){ return (py - CY) * S; }
 
 var STAIR = {x1: wx(574), x2: wx(612), z1: wz(300), z2: wz(352), top: FH};   // 계단: z2(남쪽, 땅) → z1(북쪽, 테라스)
+var STAIR2 = {x1: wx(888), x2: wx(934), z1: wz(283), z2: wz(305)};   // 공터 북쪽 계단: z1(북쪽, 언덕 위) → z2(남쪽, 공터)
 var TERR = {x1: wx(556), x2: wx(627), z1: wz(246), z2: wz(300)};
 // 땅이 한 층 높은 곳(뒤쪽 언덕, 본관동·탐구동 사이 공터는 땅 높이): 본관동·실험동·체육관·식당 말고는 1층이 땅에 묻혀 2층부터 보임(평면도에 1층이 없음).
 // 실험동도 앞(남쪽)은 1층이 보이고 뒤쪽 반은 땅에 묻힘([250, 20, 612, 241]).
@@ -124,6 +125,7 @@ function walkH(x, z){
   if (onPlat(x, z)) return FH;
   if (x > STAIR.x1 && x < STAIR.x2 && z > STAIR.z1 && z < STAIR.z2) return STAIR.top * (STAIR.z2 - z) / (STAIR.z2 - STAIR.z1);
   if (x > TERR.x1 && x < TERR.x2 && z > TERR.z1 && z < TERR.z2) return FH;
+  if (x > STAIR2.x1 && x < STAIR2.x2 && z > STAIR2.z1 && z < STAIR2.z2) return FH * (STAIR2.z2 - z) / (STAIR2.z2 - STAIR2.z1);
   return 0;
 }
 // 건물: [이름표 id, x1, y1, x2, y2, 층 수(음수면 높이 m), 벽 모양, 지붕, 바닥 층, 긴 쪽 창문 칸 수(0이면 저절로), 경사 지붕?]
@@ -138,7 +140,8 @@ var BUILDINGS = [
   ["창의동", 840, 112, 1022, 190, 4, "tan", "gray", 1, 10],
   ["창의동", 840, 190, 872, 252, 4, "tan", "gray", 1, 0],
   ["창의동", 1022, 62, 1090, 215, 2, "tan", "light", 1, 0],
-  ["창의동", 866, 248, 1142, 276, 3, "bluecor", "gray", 1, 0],
+  ["창의동", 866, 248, 955, 276, 2, "bluecor", "gray", 2, 0],    // 공터 쪽: 언덕 위 첫 층(2층)이 뚫린 통로, 3~4층만
+  ["창의동", 955, 248, 1142, 276, 3, "bluecor", "gray", 1, 0],
   ["흡연실", 1026, 32, 1086, 60, 1, "gray", "light", 1, 0],
   ["본관동", 628, 384, 720, 470, 4, "mainsolid", "gray", 0, 5],
   ["본관동", 720, 384, 926, 470, 4, "main", "gray", 0, 9],
@@ -153,7 +156,6 @@ var BUILDINGS = [
   ["기숙사A", 1140, 446, 1246, 522, 2, "dorm", "green", 0, 0],
   ["기숙사A", 1140, 522, 1246, 602, 2, "gray", "dark", 0, 0],
   ["기숙사", 1118, 118, 1150, 398, 4, "dorm", "mint", 1, 0],
-  ["기숙사", 1150, 192, 1176, 262, 4, "dorm", "mint", 1, 0],
   ["경비실", 283, 1240, 306, 1268, 1, "white", "dark", 0, 2]
 ];
 // 이름표와 누르면 나오는 설명. map: 교실 목록을 가져올 건물 이름(mapdata 의 건물)
@@ -527,6 +529,29 @@ BUILDINGS.forEach(function(b){ addBox(b[0], b[1], b[2], b[3], b[4], b[5], b[6], 
   [[672, 290, 868, 330], [1180, 200, 1300, 255], [1180, 322, 1300, 392]].forEach(function(b){   // 화단(2층 평면도)
     var gm = new T.Mesh(new T.PlaneGeometry((b[2] - b[0]) * S, (b[3] - b[1]) * S), gardenM); gm.rotation.x = -Math.PI / 2; gm.position.set(wx((b[0] + b[2]) / 2), walkH(wx((b[0] + b[2]) / 2), wz((b[1] + b[3]) / 2)) + .06, wz((b[1] + b[3]) / 2)); gm.receiveShadow = true; scene.add(gm);
   });
+  // 공터 북쪽: 언덕에서 내려오는 계단 12단 + 양옆 손잡이, 언덕 끝 난간, 파란 복도 아래 뚫린 통로(기둥·천장)
+  var stM = lam("#d3cdc3"), noM = lam("#a9a298"), rlM = lam("#e8e8e4");
+  var sw2 = STAIR2.x2 - STAIR2.x1, sl = STAIR2.z2 - STAIR2.z1, scx = (STAIR2.x1 + STAIR2.x2) / 2;
+  for (var k = 0; k < 12; k++){
+    var hh = FH / 12 * (k + 1), zz = STAIR2.z2 - sl / 12 * (k + .5);
+    var sb = new T.Mesh(new T.BoxGeometry(sw2, hh, sl / 12), stM); sb.position.set(scx, hh / 2, zz); sb.castShadow = sb.receiveShadow = true; scene.add(sb);
+    var nb = new T.Mesh(new T.BoxGeometry(sw2, .05, .12), noM); nb.position.set(scx, hh + .02, zz + sl / 24 - .06); scene.add(nb);
+  }
+  [STAIR2.x1 + .25, STAIR2.x2 - .25].forEach(function(x){
+    var len = Math.hypot(sl, FH), r = new T.Mesh(new T.BoxGeometry(.08, .08, len), rlM); r.position.set(x, FH / 2 + 1, (STAIR2.z1 + STAIR2.z2) / 2); r.rotation.x = Math.atan2(FH, sl); scene.add(r);
+    [0, .33, .66, 1].forEach(function(t){ var q = new T.Mesh(new T.BoxGeometry(.07, 1, .07), rlM); q.position.set(x, FH * (1 - t) + .5, STAIR2.z1 + sl * t); scene.add(q); });
+  });
+  [[wx(872), STAIR2.x1], [STAIR2.x2, wx(955)]].forEach(function(r){   // 언덕 끝 난간(계단 양옆)
+    var len = r[1] - r[0], cx = (r[0] + r[1]) / 2, z = wz(283) + .15;
+    var top = new T.Mesh(new T.BoxGeometry(len, .08, .08), rlM); top.position.set(cx, FH + 1.05, z); scene.add(top);
+    for (var x = r[0]; x <= r[1] + .01; x += 1.2){ var q = new T.Mesh(new T.BoxGeometry(.06, 1.05, .06), rlM); q.position.set(Math.min(x, r[1]), FH + .52, z); scene.add(q); }
+  });
+  BOXES.push([wx(872), wz(283) - .2, STAIR2.x1, wz(283) + .4]); BOXES.push([STAIR2.x2, wz(283) - .2, wx(955), wz(283) + .4]);
+  (function(){   // 파란 복도(866~955) 아래 2층 높이 통로
+    var x1 = wx(872), x2 = wx(955), z1 = wz(248), z2 = wz(276), cm2 = lam("#f1efea");
+    var ce = new T.Mesh(new T.PlaneGeometry(x2 - x1, z2 - z1), lam("#e4e1da")); ce.rotation.x = Math.PI / 2; ce.position.set((x1 + x2) / 2, 2 * FH - .03, (z1 + z2) / 2); scene.add(ce); own("창의동", ce);
+    for (var x = x1 + .4; x < x2; x += (x2 - x1 - .8) / 5) [z1 + .4, z2 - .4].forEach(function(z){ var c = new T.Mesh(new T.BoxGeometry(.5, FH, .5), cm2); c.position.set(x, FH * 1.5, z); c.castShadow = true; scene.add(c); own("창의동", c); });
+  })();
   // 공터(본관동·탐구동 사이, 땅 높이) 바닥
   var lot = new T.Mesh(new T.PlaneGeometry((955 - 668) * S, (384 - 283) * S), lam("#bdb6a3")); lot.rotation.x = -Math.PI / 2; lot.position.set(wx((668 + 955) / 2), .03, wz((283 + 384) / 2)); lot.receiveShadow = true; scene.add(lot);
   // 뚫린 통로(탐구동 서쪽 날개 남쪽 끝 1층, 평평): 바닥, 천장, 양쪽 입구의 흰 기둥
