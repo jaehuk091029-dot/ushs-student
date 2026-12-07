@@ -115,10 +115,13 @@ var STAIR = {x1: wx(574), x2: wx(612), z1: wz(300), z2: wz(352), top: FH};   // 
 var TERR = {x1: wx(556), x2: wx(627), z1: wz(246), z2: wz(300)};
 // 땅이 한 층 높은 곳(뒤쪽 언덕): 본관동·실험동·체육관·식당 말고는 1층이 땅에 묻혀 2층부터 보임(평면도에 1층이 없음).
 // [x1, y1, x2, y2] 위성 사진 칸. 이 위의 건물은 바닥 높이(base)가 1층
-var PLAT = [[612, 20, 1340, 283], [627, 283, 955, 384], [955, 276, 1340, 398], [955, 398, 1082, 414]].map(function(r){ return {x1: wx(r[0]), z1: wz(r[1]), x2: wx(r[2]), z2: wz(r[3])}; });
+var PLAT = [[612, 20, 1340, 283], [627, 283, 668, 334], [668, 283, 955, 384], [955, 276, 1340, 398], [955, 398, 1082, 414]].map(function(r){ return {x1: wx(r[0]), z1: wz(r[1]), x2: wx(r[2]), z2: wz(r[3])}; });
+// 탐구동 서쪽 날개(초록 유리) 남쪽 끝 아래는 땅바닥에서 뚫린 통로: 안에서 계단으로 본관·탐구동 사이 공터(한 층 높이)로 올라감
+var PASS = {x1: wx(627), x2: wx(668), z1: wz(334), z2: wz(384), s1: wx(634)};   // s1: 계단 시작(그 앞은 평평한 바닥)
 function onPlat(x, z){ for (var i = 0; i < PLAT.length; i++){ var r = PLAT[i]; if (x >= r.x1 && x <= r.x2 && z >= r.z1 && z <= r.z2) return true; } return false; }
 function walkH(x, z){
   if (onPlat(x, z)) return FH;
+  if (x > PASS.x1 && x < PASS.x2 && z > PASS.z1 && z < PASS.z2) return x < PASS.s1 ? 0 : FH * (x - PASS.s1) / (PASS.x2 - PASS.s1);
   if (x > STAIR.x1 && x < STAIR.x2 && z > STAIR.z1 && z < STAIR.z2) return STAIR.top * (STAIR.z2 - z) / (STAIR.z2 - STAIR.z1);
   if (x > TERR.x1 && x < TERR.x2 && z > TERR.z1 && z < TERR.z2) return FH;
   return 0;
@@ -432,7 +435,11 @@ function addBox(id, x1, y1, x2, y2, fl, st, roof, base, bays, gable){
   (BLD_MESH[id] = BLD_MESH[id] || []).push(m);
   var gh = gable ? Math.min(w, d) * .26 : 0;
   m.userData.spec = {w: w, h: h, d: d, nx: nx, nz: nz, fac: fac, roof: ROOFC[roof] || ROOFC.gray, base: base || 0, gable: gh};
-  if ((base || 0) <= 1 && h > 2) BOXES.push([wx(x1) - .4, wz(y1) - .4, wx(x2) + .4, wz(y2) + .4]);   // 걷기 때 못 들어가는 곳
+  if ((base || 0) <= 1 && h > 2){   // 걷기 때 못 들어가는 곳(통로 위에 걸친 건물은 통로 북쪽까지만)
+    var bb = [wx(x1) - .4, wz(y1) - .4, wx(x2) + .4, wz(y2) + .4];
+    if (base === 1 && bb[0] <= PASS.x1 && bb[2] >= PASS.x2 && bb[1] < PASS.z1 && bb[3] > PASS.z1 + 1) bb[3] = PASS.z1;
+    BOXES.push(bb);
+  }
   if (gable){
     // 경사 지붕(기숙사): 긴 쪽을 따라 용마루
     var hw = Math.min(w, d) / 2 + .4, L2 = long / 2 + .4, pts = w >= d
@@ -476,7 +483,7 @@ BUILDINGS.forEach(function(b){ addBox(b[0], b[1], b[2], b[3], b[4], b[5], b[6], 
 
 // 실험동과 탐구동·본관 사이 바깥 계단: 광장에서 2층 높이 테라스로 올라가는 넓은 계단, 옆은 꽃밭 비탈, 테라스 위 그늘막
 // (1층 평면도의 실험동 로비 옆 점선 테라스와 계단, 2층 평면도의 탐구동 서쪽 방풍현관 계단)
-// 한 층 높은 땅(언덕): 옹벽(콘크리트·벽돌)과 위 바닥, 가운데 화단. 탐구동 서쪽 날개 아래엔 지나다니는 굴(사진의 '밑 구멍')
+// 한 층 높은 땅(언덕): 옹벽(콘크리트·벽돌)과 위 바닥, 가운데 화단. 탐구동 서쪽 날개 남쪽 끝 아래는 뚫린 통로(PASS)
 (function(){
   var wallM = lam("#b9b2a5"), topM = lam("#a9a691"), gardenM = lam("#6d9a4f");
   PLAT.forEach(function(r){
@@ -488,11 +495,18 @@ BUILDINGS.forEach(function(b){ addBox(b[0], b[1], b[2], b[3], b[4], b[5], b[6], 
   [[672, 290, 868, 330], [1180, 200, 1300, 255], [1180, 322, 1300, 392]].forEach(function(b){   // 화단(2층 평면도)
     var gm = new T.Mesh(new T.PlaneGeometry((b[2] - b[0]) * S, (b[3] - b[1]) * S), gardenM); gm.rotation.x = -Math.PI / 2; gm.position.set(wx((b[0] + b[2]) / 2), FH + .05, wz((b[1] + b[3]) / 2)); gm.receiveShadow = true; scene.add(gm);
   });
-  // 굴: 서쪽 옹벽에 어두운 입구 + 위 보, 가운데 기둥
-  var dark = lam("#2c2a28"), beamM = lam("#d9d4ca");
-  var hole = new T.Mesh(new T.BoxGeometry(8, 3, 6), dark); hole.position.set(wx(627) + 3.95, 1.5, wz(338)); scene.add(hole);
-  var bm = new T.Mesh(new T.BoxGeometry(.6, .5, 9), beamM); bm.position.set(wx(627) - .05, 3.15, wz(338)); scene.add(bm);
-  var col = new T.Mesh(new T.BoxGeometry(.5, 3, .5), beamM); col.position.set(wx(627) - .1, 1.5, wz(338)); col.castShadow = true; scene.add(col);
+  // 뚫린 통로(사진의 초록 유리 건물 아래): 바닥, 흰 기둥, 안쪽 계단(공터로 올라감), 천장 불빛
+  var pm = lam("#cfc9bf"), cm = lam("#f1efea"), stepM = lam("#d8d3ca"), noseM = lam("#a9a298"), ceilM = lam("#e4e1da");
+  var pw = PASS.z2 - PASS.z1, pcz = (PASS.z1 + PASS.z2) / 2;
+  var pf = new T.Mesh(new T.PlaneGeometry(PASS.s1 - PASS.x1 + 1, pw), pm); pf.rotation.x = -Math.PI / 2; pf.position.set((PASS.x1 + PASS.s1) / 2, .04, pcz); pf.receiveShadow = true; scene.add(pf);
+  var n = 12, run = (PASS.x2 - PASS.s1) / n, rise = FH / n;
+  for (var i = 0; i < n; i++){
+    var h = rise * (i + 1), x = PASS.s1 + run * (i + .5);
+    var st = new T.Mesh(new T.BoxGeometry(run, h, pw - .2), stepM); st.position.set(x, h / 2, pcz); st.receiveShadow = true; scene.add(st);
+    var no = new T.Mesh(new T.BoxGeometry(.12, .05, pw - .2), noseM); no.position.set(x - run / 2 + .06, h + .02, pcz); scene.add(no);
+  }
+  var ce = new T.Mesh(new T.PlaneGeometry(PASS.x2 - PASS.x1, pw), ceilM); ce.rotation.x = Math.PI / 2; ce.position.set((PASS.x1 + PASS.x2) / 2, FH - .03, pcz); scene.add(ce);
+  [PASS.z1 + 1.2, pcz, PASS.z2 - 1.2].forEach(function(z){ var c = new T.Mesh(new T.BoxGeometry(.5, FH, .5), cm); c.position.set(PASS.x1 + .5, FH / 2, z); c.castShadow = true; scene.add(c); own("탐구동", c); });
 })();
 
 (function(){
