@@ -35,6 +35,7 @@ import signal
 import threading
 import re
 import time
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from urllib.parse import urlparse
@@ -61,6 +62,10 @@ try:   # 울곽 퀴즈 알림 페이지. 파이 챗봇처럼 앱 화면 없이 �
     from page import QUIZ_PAGE, QUIZ_SW, QUIZ_ICON_B64
 except ImportError:
     QUIZ_PAGE = QUIZ_SW = QUIZ_ICON_B64 = ""
+try:
+    from quizart import QUIZ_ART   # 알림 그림(듀공 표정)
+except Exception:
+    QUIZ_ART = {}
 from mapdata import MAP
 
 # ======================================================================
@@ -2077,38 +2082,112 @@ def quiz_wait():
         RESTORED.wait(20)
 
 
-def quiz_text(slot, keep, due, day, shields=None, saved=False):
-    """알림 글 (제목, 내용). keep = 어제까지 이어 온 날 수(오늘 하면 keep+1일째), due = 복습할 문제 수,
-    shields = 남은 연속 기록 실드 수(오늘도 안 하면 밤 12시에 1개가 쓰여 기록을 지킴. 게시판이 안 보냈으면 None), saved = 어제를 실드가 지켜 줬는지"""
-    alt = int(day[-2:]) % 2 if day[-2:].isdigit() else 0   # 날마다 조금씩 다른 글
-    rv = f" 복습할 문제도 {due}개 있어요." if due else ""
+QUIZ_MOODS = ("happy", "fire", "cool", "plead", "sad", "cry", "angry", "sleepy", "peek", "shield", "ghost")
+QUIZ_MILE = (7, 14, 30, 50, 100, 150, 200, 300, 365, 500, 1000)
+
+
+def quiz_pick(seed, opts):
+    return opts[zlib.crc32(seed.encode("utf-8")) % len(opts)]
+
+
+def quiz_text(slot, keep, due, day, shields=None, saved=False, gap=0, lost=0, pid=""):
+    """알림 글 (제목, 내용, 표정). 시간이 갈수록(아침 → 저녁 → 밤), 안 온 날이 길수록 듀공이 점점 드라마틱해짐.
+    keep = 어제까지 이어 온 날 수(오늘 하면 keep+1일째), due = 복습할 문제 수, shields = 남은 실드 수(모르면 None), saved = 어제를 실드가 지켜 줬는지,
+    gap = 마지막으로 레슨을 한 뒤 지난 날 수(0 = 처음이거나 모름), lost = 끊긴 연속 일수. 표정은 QUIZ_MOODS 가운데 하나(/quiz/m/표정.png)
+    학생에게 상처 주는 말은 쓰지 않음: 듀공이 혼자 서운해하고 오버할 뿐, 학생을 탓하거나 겁주지 않음"""
+    pick = lambda opts: quiz_pick(day + slot + pid, opts)
     sh = shields if isinstance(shields, int) else None
-    left = f" 남은 실드 {sh}개." if sh is not None else ""
+    nxt = keep + 1
+    rv = f" 복습할 문제 {due}개도 같이 기다려요." if due else ""
     if slot == "am":
         if keep and saved:
-            return f"🛡️ 실드가 {keep}일 연속 기록을 지켰어요", f"어제는 쉬었지만 실드 1개가 🔥 기록을 지켰어요.{left} 오늘 레슨 하나면 {keep + 1}일째예요."
+            return pick([
+                (f"🛡️ 어젯밤 듀공이 몰래 실드를 썼어요", f"{keep}일 기록은 무사해요. 대신 깃털이 좀 빠졌어요… 오늘은 직접 지켜 줄 거죠?"),
+                (f"🛡️ 휴, {keep}일 기록 지켰다!", "어제는 실드가 대신 막아 줬어요. 듀공 깃털 아직 따끔해요 🪶 오늘은 레슨 하나로!"),
+            ]) + ("shield",)
+        if nxt in QUIZ_MILE:
+            return f"🎉 오늘 하면 {nxt}일 달성!", f"듀공이 축하 케이크 미리 사 놨어요. 레슨 하나면 {nxt}일 배지 받아요. 놓치면 케이크는 듀공이 혼자 먹어요 🎂", "cool"
+        if keep >= 30:
+            return pick([
+                (f"😎 {keep}일 연속. 이 정도면 전설", f"듀공도 선글라스 꼈어요. 오늘 하나만 하면 {nxt}일. 멋있는 사람은 오늘도 멋있게."),
+                (f"😎 {keep}일째 불꽃, 실화예요?", "울곽에서 제일 꾸준한 사람이 여기 있었네요. 오늘도 가볍게 한 판?"),
+            ]) + ("cool",)
         if keep:
-            return f"🔥 울곽 퀴즈 {keep}일째 이어 가는 중!", f"오늘 레슨 하나면 {keep + 1}일째예요. 듀공이 문제를 준비해 뒀어요 🦉"
+            return pick([
+                (f"🔥 {keep}일째 불타는 중!", f"듀공이 아침부터 신났어요. 오늘 레슨 하나면 {nxt}일째!"),
+                (f"🔥 오늘도 같이 하는 거 맞죠?", f"{keep}일 동안 매일 왔잖아요. 오늘 빠지면 듀공 서운해서 못 자요."),
+                (f"좋은 아침! 🔥 {keep}일째", f"이 불꽃, 오늘도 키워 볼까요? 레슨 하나는 3분이면 끝나요."),
+            ]) + ("fire",)
+        if gap >= 7:
+            return pick([
+                ("듀공이 점점 투명해지고 있어요…", f"{gap}일 동안 아무도 안 와서 도감이 하얗게 바래 가요. 레슨 하나면 다시 색이 돌아와요."),
+                ("👻 아직 듀공 기억하나요?", f"{gap}일째 듀공은 문제만 닦고 있어요. 하나만 풀어 주면 바로 살아나요."),
+            ]) + ("ghost",)
+        if lost:
+            return pick([
+                (f"😭 {lost}일 기록이… 사라졌어요", "괜찮아요, 듀공은 안 울었어요. (거짓말) 오늘 1일부터 다시 같이 가요."),
+                (f"🔥 {lost}일의 불꽃이 꺼졌어요", "듀공이 재 속에서 불씨 하나 찾았어요. 레슨 하나면 다시 붙어요."),
+            ]) + ("cry",)
+        if gap >= 3:
+            return pick([
+                ("저 잊은 거 아니죠…? 🥺", f"{gap}일째 듀공 혼자 퀴즈 풀고 있어요. 혼자 풀면 재미없어요."),
+                ("듀공이 문 앞에서 기다려요", f"{gap}일 만이에요. 오늘 레슨 하나로 다시 시작해요."),
+            ]) + ("plead",)
         if due:
-            return f"어제 틀린 문제 {due}개가 기다려요", "지금 다시 풀면 바로 내 것이 돼요. 오늘의 울곽 퀴즈, 시작해 볼까요?"
-        return (("좋은 아침이에요! 🦉", "듀공이 오늘의 울곽 퀴즈를 준비했어요. 레슨 하나는 몇 분이면 끝나요."),
-                ("오늘의 울곽 퀴즈가 도착했어요 🦉", "아침에 하나 풀어 두면 하루가 가벼워요. 레슨 하나만 해 볼까요?"))[alt]
+            return pick([
+                (f"👀 어제 틀린 문제 {due}개가 쳐다보고 있어요", "지금 복수하면 영원히 내 것. 복습도 레슨으로 쳐 줘요."),
+                (f"👀 듀공이 오답 노트를 펼쳤어요", f"{due}문제만 다시 풀면 깔끔해져요. 비밀은 지켜 줄게요."),
+            ]) + ("peek",)
+        return pick([
+            ("좋은 아침! 듀공 출근했어요 ☕", "오늘의 울곽 퀴즈 준비 끝. 레슨 하나는 몇 분이면 끝나요."),
+            ("👀 듀공이 지켜보고 있어요", "아, 감시하는 거 아니에요. 응원하는 거예요. 오늘 레슨 하나 어때요?"),
+            ("오늘의 퀴즈 배달 왔어요 📦", "아침에 하나 풀어 두면 하루가 가벼워요. 듀공 보증."),
+        ]) + ("happy",)
     if slot == "pm":
         if keep and sh:
-            return f"🔥 {keep}일 연속 기록, 오늘은 아직이에요", f"오늘 안 하면 밤 12시에 실드 1개가 쓰여요(남은 실드 {sh}개). 레슨 하나로 실드를 아껴요." + rv
+            return pick([
+                (f"🥺 {keep}일 기록 지켜 줄 거죠?", f"오늘 안 하면 듀공이 깃털을 뽑아 실드를 만들어야 해요(남은 실드 {sh}개). 깃털 지켜 줘요 🪶" + rv),
+                (f"🔥 {keep}일 불꽃, 오늘은 아직이에요", "실드는 아껴 두는 게 진짜 멋이래요. 저녁 먹고 레슨 하나!" + rv),
+            ]) + ("plead",)
         if keep:
-            return f"🔥 {keep}일 연속 기록이 위험해요!", "오늘은 아직 울곽 퀴즈를 안 했어요. 밤 12시가 지나면 0일로 돌아가요." + (" 남은 실드도 없어요." if sh == 0 else "") + rv
-        return (("아직 오늘 퀴즈를 안 했어요", "듀공이 하루 종일 기다렸어요 🥺 저녁 먹고 울곽 퀴즈 레슨 하나만 해요." + rv),
-                ("듀공이 기다리고 있어요 🦉", "오늘 울곽 퀴즈를 아직 안 풀었어요. 레슨 하나만 하고 쉬어요." + rv))[alt]
+            return pick([
+                (f"😢 {keep}일 기록이 떨고 있어요", "밤 12시가 지나면 0일이에요. 실드도 없어요. 듀공 혼자서는 못 지켜요…" + rv),
+                (f"😢 듀공 지금 손톱 깨무는 중", f"{keep}일 기록이 오늘 밤에 끊길 수도 있어요. 레슨 하나면 끝나요." + rv),
+            ]) + ("sad",)
+        if gap >= 7:
+            return (f"듀공이 {gap}일째 기다리다 반투명해졌어요", "이대로면 진짜 유령 돼요 👻 레슨 하나만 풀어서 살려 줘요." + rv, "ghost")
+        if lost or gap >= 3:
+            return pick([
+                ("듀공이 울면서 문제 만드는 중 😭", "다 만들었는데 풀 사람이 없어요… 하나만 풀어 줄래요?" + rv),
+                ("아무도 듀공을 이렇게 오래 두고 간 적은 없었어요", "농담이에요. 근데 진짜 보고 싶어요. 레슨 하나만!" + rv),
+            ]) + ("cry",)
+        return pick([
+            ("듀공이 하루 종일 기다렸어요 🥺", "문제를 반짝반짝 닦아 놨어요. 저녁 먹고 딱 하나만 풀어요." + rv),
+            ("이건 그냥 알림이 아니에요 💌", "듀공의 손편지예요. 내용: 퀴즈 하나만 해 주세요. 끝." + rv),
+            ("오늘 퀴즈 안 하면 듀공 시무룩해져요", "시무룩한 듀공은 문제를 더 어렵게 낸다는 소문이… (거짓말) 하나만 해요!" + rv),
+        ]) + ("plead",)
+    if keep and sh == 0:
+        return pick([
+            ("🔥 마지막 기회!", f"{keep}일 기록, 1시간 남았어요. 실드도 없어요. 듀공 눈빛 보이죠? 진심이에요."),
+            (f"⚠️ {keep}일 기록 위험! 1시간 남음", "지금 레슨 하나면 살아요. 안 하면… 듀공은 아무 말도 안 할 거예요. 눈으로만."),
+        ]) + ("angry",)
     if keep and sh:
-        return "⏰ 오늘이 1시간 남았어요", f"지금 레슨 하나면 실드를 아낄 수 있어요. 안 하면 실드 1개가 🔥 {keep}일 기록을 대신 지켜요(남은 실드 {sh}개)."
+        return pick([
+            ("⏰ 오늘이 1시간 남았어요", f"지금 레슨 하나면 실드를 아껴요. 안 하면 듀공 깃털 하나가 {keep}일 기록 대신 사라져요 🪶 (남은 실드 {sh}개)"),
+            (f"⏰ {keep}일 불꽃, 자기 전에 한 판?", f"실드 {sh}개가 있긴 한데… 듀공 깃털이 아까워요. 레슨 하나면 끝!"),
+        ]) + ("plead",)
     if keep:
-        return f"⏰ {keep}일 연속 기록, 1시간 남았어요!", "지금 울곽 퀴즈 레슨 하나면 기록을 지킬 수 있어요." + (" 실드가 없어서 오늘이 지나면 끊겨요." if sh == 0 else "") + " 듀공이 마지막으로 부탁해요 🙏"
-    return "⏰ 오늘이 1시간 남았어요", "자기 전에 울곽 퀴즈 딱 하나만! 오늘 하면 🔥 연속 기록이 시작돼요."
+        return f"⏰ {keep}일 연속 기록, 1시간 남았어요!", "지금 울곽 퀴즈 레슨 하나면 기록을 지킬 수 있어요. 듀공이 마지막으로 부탁해요 🙏", "angry"
+    return pick([
+        ("😴 듀공 이제 자러 가요…", "같이 하나만 풀고 잘래요? 오늘 하면 내일 아침에 🔥 1일이 생겨요."),
+        ("😴 자기 전에 딱 하나만", "듀공은 하나 풀고 자면 꿀잠 잔대요. 같이 꿀잠 자요 🌙"),
+    ]) + ("sleepy",)
 
 
-def quiz_payload(title, body, tag="uq-nag"):
-    return {"title": title, "body": body, "tag": tag, "url": QUIZ_URL}
+def quiz_payload(title, body, tag="uq-nag", mood="happy"):
+    # icon = 듀공 얼굴(표정), image = 펼치면 보이는 큰 그림(안드로이드·윈도). 예전 서비스 워커는 둘을 모르고 기본 아이콘을 씀
+    m = mood if mood in QUIZ_MOODS and mood in QUIZ_ART else "happy"
+    return {"title": title, "body": body, "tag": tag, "url": QUIZ_URL, "icon": f"/quiz/m/{m}.png?v=1", "image": f"/quiz/m/{m}_b.png?v=1"}
 
 
 def send_jobs(jobs, store):
@@ -2158,6 +2237,14 @@ def quiz_icon():
     return base64.b64decode(QUIZ_ICON_B64 or ICON_B64), 200, {"Content-Type": "image/png", "Cache-Control": "public, max-age=604800"}
 
 
+@app.route("/quiz/m/<name>.png", methods=["GET"])
+def quiz_art(name):
+    b64 = QUIZ_ART.get(name)
+    if not b64:
+        return "", 404
+    return base64.b64decode(b64), 200, {"Content-Type": "image/png", "Cache-Control": "public, max-age=2592000"}
+
+
 @app.route("/api/quiz/subscribe", methods=["POST"])
 def quiz_subscribe():
     d = request.get_json(silent=True) or {}
@@ -2177,7 +2264,7 @@ def quiz_subscribe():
         revived = GONE.pop(ep_id(ep), None) is not None   # 끝난 주소로 적혀 있었는데 휴대폰이 다시 이음 → 다시 살아 있는 것으로
         rec = QSUBS[ep] = quiz_rec(s, pid, old.get("t") if same and not revived else None)
     if d.get("hello") and not same:   # 방금 이은 휴대폰에는 잘 이어졌는지 바로 알 수 있게 한 번 보내 줌
-        hello = quiz_payload("울곽 퀴즈 알림이 켜졌어요 🦉", "내일 아침 7시에 만나요! 그날 퀴즈를 안 하면 저녁 6시 30분과 밤 11시에 한 번 더 알려 드려요.", "uq-hello")
+        hello = quiz_payload("듀공이랑 친구 됐어요! 🎉", "내일 아침 7시에 만나요. 그날 퀴즈를 안 하면 저녁 6시 30분과 밤 11시에 듀공이 (조금 드라마틱하게) 다시 찾아와요.", "uq-hello", "happy")
         threading.Thread(target=send_push, args=(rec, hello, QSUBS), daemon=True).start()
     return jsonify({"ok": True, "n": len(quiz_devices(pid))})
 
@@ -2211,7 +2298,7 @@ def quiz_test():
         return jsonify({"ok": False}), 400
     if not quiz_rate("e:" + rec["endpoint"], 15):
         return jsonify({"ok": False, "why": "잠시 뒤에 다시"}), 429
-    ok = send_push(rec, quiz_payload("울곽 퀴즈 시험 알림 🦉", "이 휴대폰으로 알림이 잘 와요. 누르면 울곽 퀴즈가 열려요.", "uq-test"), QSUBS) == "ok"
+    ok = send_push(rec, quiz_payload("👀 듀공 시험 방송 중", "이 휴대폰으로 알림이 잘 와요. 누르면 울곽 퀴즈가 열려요.", "uq-test", "peek"), QSUBS) == "ok"
     return jsonify({"ok": ok})
 
 
@@ -2225,14 +2312,14 @@ def quiz_ping():
     quiz_wait()
     devs = quiz_devices(pid)
     if devs and quiz_rate("p:" + pid, 15):
-        p = quiz_payload("울곽 퀴즈 시험 알림 🦉", "휴대폰 알림이 잘 와요. 누르면 울곽 퀴즈가 열려요.", "uq-test")
+        p = quiz_payload("👀 듀공 시험 방송 중", "휴대폰 알림이 잘 와요. 누르면 울곽 퀴즈가 열려요.", "uq-test", "peek")
         threading.Thread(target=send_jobs, args=([(r, p) for r in devs], QSUBS), daemon=True).start()
     return jsonify({"ok": True, "n": len(devs)})
 
 
 @app.route("/api/quiz/push", methods=["POST"])
 def quiz_push():
-    # 게시판(울곽 퀴즈)이 알림 시각에 부름: {"slot": "am"|"pm"|"nt", "day": "YYYYMMDD", "list": [{"p": 번호, "k": 이어 온 날 수, "d": 복습할 문제 수, "s": 남은 실드 수, "y": 어제를 실드가 지켜 줬으면 1}]}
+    # 게시판(울곽 퀴즈)이 알림 시각에 부름: {"slot": "am"|"pm"|"nt", "day": "YYYYMMDD", "list": [{"p": 번호, "k": 이어 온 날 수, "d": 복습할 문제 수, "s": 남은 실드 수, "y": 어제를 실드가 지켜 줬으면 1, "g": 마지막 레슨 뒤 지난 날 수, "l": 끊긴 연속 일수}]}
     # s·y 는 게시판 버전 47 부터 (없으면 예전 글)
     if not push_on():
         return jsonify({"ok": False, "why": "알림이 꺼져 있음"}), 503
@@ -2270,8 +2357,12 @@ def quiz_push():
                 sh = None if it.get("s") is None else max(0, min(99999, int(it.get("s"))))
             except (TypeError, ValueError):
                 sh = None
-            title, body = quiz_text(slot, keep, due, day, sh, bool(it.get("y")))
-            jobs += [(r, quiz_payload(title, body)) for r in devs]
+            try:
+                gap, lost = max(0, min(9999, int(it.get("g") or 0))), max(0, min(9999, int(it.get("l") or 0)))
+            except (TypeError, ValueError):
+                gap, lost = 0, 0
+            title, body, mood = quiz_text(slot, keep, due, day, sh, bool(it.get("y")), gap, lost, pid)
+            jobs += [(r, quiz_payload(title, body, mood=mood)) for r in devs]
     if jobs:
         threading.Thread(target=send_jobs, args=(jobs, QSUBS), daemon=True).start()
     print("[퀴즈 알림]", slot, "받은 번호", len(items), "· 보낼 사람", got, "· 기기", len(jobs), "· 이미 보냄", dup)

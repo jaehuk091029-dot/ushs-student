@@ -1222,7 +1222,7 @@ self.addEventListener("push", function(e){
   try { d = e.data.json(); } catch (x) {}
   // tag 가 같은 알림은 새것이 앞의 것을 바꿔 놓는다(아침 알림이 남아 있으면 저녁 알림으로 바뀜). renotify 로 바뀔 때도 다시 울린다
   e.waitUntil(self.registration.showNotification(d.title || "울곽 퀴즈", {
-    body: d.body || "", icon: "/quiz/icon.png", badge: "/icon.png?v=2", tag: d.tag || "uq", renotify: true,
+    body: d.body || "", icon: d.icon || "/quiz/icon.png", image: d.image || undefined, badge: "/icon.png?v=2", tag: d.tag || "uq", renotify: true,
     data: {url: d.url || "/quiz/"}
   }));
 });
