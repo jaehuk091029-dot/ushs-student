@@ -621,7 +621,7 @@ footer a{text-decoration:underline}
   var pushKey = "", swReg = null, curSub = null, WANT = "ushs-meal-push", waitTest = null, lastCheck = 0;
   var PICK = "ushs-meal-pick", DIRTY = "ushs-meal-pick-dirty", pickSeq = 0, saveT = null, line = Promise.resolve();
   var testAt = 0, gotTest = 0, sentTest = false;
-  var MEALS = [{c: "1", n: "아침", t: "7시"}, {c: "2", n: "점심", t: "12시"}, {c: "3", n: "저녁", t: "6시"}];
+  var MEALS = [{c: "1", n: "아침", t: "7시"}, {c: "2", n: "점심", t: "10시"}, {c: "3", n: "저녁", t: "5시"}];
   var UA = navigator.userAgent, IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
   var SAMSUNG = /SamsungBrowser/i.test(UA), ANDROID = /Android/i.test(UA);
   var NOSVC = "이 브라우저는 급식 알림을 받을 수 없어요. " + (IOS ? "사파리로" : "크롬이나 삼성 인터넷으로") + " 열어 주세요.";
