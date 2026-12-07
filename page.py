@@ -245,6 +245,9 @@ footer a{text-decoration:underline}
   var NICK = {"1":"아침", "2":"점심", "3":"저녁"};
   var KINDS = ["1","2","3"];
   var state = {data:null, kind:"", manual:false};
+  // 서버가 페이지에 미리 넣어 준 첫 화면 내용(급식·학사일정). 한 번 쓰고 버림 (다시 열 때는 예전처럼 서버에 물음)
+  var BOOT = window.__BOOT || {};
+  try { delete window.__BOOT; } catch (e) { window.__BOOT = undefined; }
 
   function el(tag, cls, text){
     var e = document.createElement(tag);
@@ -295,7 +298,9 @@ footer a{text-decoration:underline}
   }
 
   function loadMeal(ymd){
-    return getJSON("/api/meal" + (ymd ? "?d=" + ymd : "")).then(function(d){
+    var pre = !ymd && BOOT.meal ? Promise.resolve(BOOT.meal) : null;
+    if (!ymd) BOOT.meal = null;
+    return (pre || getJSON("/api/meal" + (ymd ? "?d=" + ymd : ""))).then(function(d){
       state.data = d;
       if (!ymd){ state.kind = d.focus; state.manual = false; }
       drawMeal();
@@ -340,7 +345,9 @@ footer a{text-decoration:underline}
     s.hidden = false;
   }
   function loadInfo(){
-    return getJSON("/api/info").then(function(d){
+    var pre = BOOT.info ? Promise.resolve(BOOT.info) : null;
+    BOOT.info = null;
+    return (pre || getJSON("/api/info")).then(function(d){
       fill("s-links", "links", d.links, function(x){ return {title:x.title, desc:[x.desc, x.by].filter(Boolean).join("\n"), url:x.url}; });
       INFO = d; $("mapby").textContent = d.mapBy || ""; 
       fill("s-events", "events", d.events, function(x){ return {title:x.title, desc:x.desc, url:x.url, side:x.day}; });
@@ -601,7 +608,8 @@ footer a{text-decoration:underline}
     });
   }
   function loadMap(){
-    return getJSON("/api/map?v=2").then(function(d){ MAP = d || []; $("s-map").hidden = !MAP.length; drawMap(); }).catch(function(){ $("s-map").hidden = true; });
+    // 지도는 거의 안 바뀜: 서버가 정한 한 시간 보관을 그대로 씀 (최적화 12/7. 예전엔 cache:no-store 로 매번 받았음)
+    return fetch("/api/map?v=2").then(function(r){ return r.json(); }).then(function(d){ MAP = d || []; $("s-map").hidden = !MAP.length; drawMap(); }).catch(function(){ $("s-map").hidden = true; });
   }
 
   // ----- 급식 알림 -----

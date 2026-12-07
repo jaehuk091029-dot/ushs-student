@@ -471,6 +471,9 @@ def today():
     return datetime.now(KST).date()
 
 
+NEIS_CACHE_ONLY = threading.local()   # 최적화(12/7): on 이면 neis() 가 보관함(30분)에 있는 답만 쓰고 없으면 LookupError
+
+
 def neis(service, params, with_school=True):
     q = {"Type": "json", "pIndex": 1, "pSize": 100}
     q.update(params)
@@ -485,6 +488,8 @@ def neis(service, params, with_school=True):
         cache_trim()
     if hit and time.time() - hit[0] < 1800:
         return hit[1]
+    if getattr(NEIS_CACHE_ONLY, "on", False):
+        raise LookupError("cache-only")   # 첫 화면에 미리 넣을 때(boot_script)는 나이스에 새로 묻지 않음
     try:
         r = requests.get("https://open.neis.go.kr/hub/" + service, params=q, timeout=NEIS_TIMEOUT)
         data = r.json()
@@ -592,6 +597,8 @@ def live_links():
     if LINKS_SHEET:
         hit = cache.get("links")
         if not hit:
+            if getattr(NEIS_CACHE_ONLY, "on", False):
+                raise LookupError("cache-only")   # 첫 화면에 미리 넣을 때는 기다리지 않음 (화면이 /api/info 로 따로 물음)
             refresh_links()   # 서버가 막 켜졌을 때 한 번만 기다림 (길어도 2.5초)
             hit = cache.get("links")
         elif time.time() - hit[0] > LINKS_TTL and not cache.get("links-busy"):
@@ -1166,9 +1173,43 @@ def app_focus():
     return now.date() + timedelta(days=1), "1"
 
 
+def boot_script():
+    # 최적화(12/7): 첫 화면의 급식·학사일정을 페이지에 미리 넣어 보냄 → 앱을 열자마자 급식이 보이고 서버에 두 번 덜 물음.
+    # 나이스 답이 서버 보관함(30분)에 있을 때만 넣음. 없으면 아무것도 넣지 않고, 화면이 예전처럼 /api/meal·/api/info 를 따로 물음(첫 화면이 느려지지 않게)
+    out = {}
+    NEIS_CACHE_ONLY.on = True
+    try:
+        if not request.args.get("d"):
+            try:
+                m = api_meal().get_json()
+                if m and not m.get("error"):
+                    out["meal"] = m
+            except Exception:
+                pass
+        try:
+            i = api_info().get_json()
+            if i and i.get("schedule") is not None:
+                out["info"] = i
+        except Exception:
+            pass
+    finally:
+        NEIS_CACHE_ONLY.on = False
+    if not out:
+        return ""
+    s = json.dumps(out, ensure_ascii=False, separators=(",", ":"))
+    s = s.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026").replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
+    return "<script>window.__BOOT=" + s + ";</script>"
+
+
 @app.route("/", methods=["GET"])
 def app_page():
     html = PAGE.replace("__SCHOOL__", SCHOOL_NAME).replace("__SHORT__", APP_SHORT_NAME)
+    try:
+        b = boot_script()
+        if b:
+            html = html.replace("</head>", b + "\n</head>", 1)
+    except Exception as e:
+        print("[오류] 첫 화면 미리 넣기", repr(e))
     return html, 200, {"Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache"}
 
 
@@ -1205,7 +1246,8 @@ def api_meal():
                 "cal": r.get("CAL_INFO", ""),
             })
     except Exception as e:
-        print("[오류] 급식", repr(e))
+        if not getattr(NEIS_CACHE_ONLY, "on", False):
+            print("[오류] 급식", repr(e))
         out["error"] = True
     return jsonify(out)
 
@@ -1261,7 +1303,8 @@ def api_info():
             d = datetime.strptime(str(r["AA_YMD"])[:8], "%Y%m%d").date()
             sched.append({"day": short_label(r["AA_YMD"]), "name": name, "dday": dday(d)})
     except Exception as e:
-        print("[오류] 학사일정", repr(e))
+        if not getattr(NEIS_CACHE_ONLY, "on", False):
+            print("[오류] 학사일정", repr(e))
         sched = None
     ev = []
     for e in sorted(EVENTS, key=lambda e: e.get("date", "")):
