@@ -1372,14 +1372,30 @@ def push_session():
 
 
 def push_service_ok(host):
-    return any(host == h or host.endswith(h) for h in PUSH_HOSTS)
+    host = (host or "").lower()
+    return any(host == h.lstrip(".") or (h.startswith(".") and host.endswith(h)) for h in PUSH_HOSTS)
+
+
+def push_endpoint_ok(ep):
+    # 보안(12/7): "https://나쁜곳#.push.apple.com" · "https://나쁜곳?.push.apple.com" · "https://x@..." 처럼 꾸며
+    # 서버가 엉뚱한 곳으로 요청을 보내게(SSRF) 하지 못하게, 주소를 제대로 풀어서 진짜 받는 곳(hostname)만 본다
+    try:
+        u = urlparse(ep)
+    except Exception:
+        return False
+    return (u.scheme == "https" and bool(u.hostname) and u.netloc.lower() == u.hostname and not u.fragment
+            and push_service_ok(u.hostname) and "\\" not in ep and not re.search(r"\s", ep))
 
 
 def valid_sub(s):
     try:
         ep = s["endpoint"]
-        host = ep.split("/")[2]
-        return ep.startswith("https://") and push_service_ok(host) and len(ep) < 1000 and len(s["keys"]["p256dh"]) < 200 and len(s["keys"]["auth"]) < 100
+        if not push_endpoint_ok(ep):
+            old = ep.split("/")[2] if ep.count("/") >= 2 else ""
+            if ep.startswith("https://") and any(old.endswith(h) for h in PUSH_HOSTS):   # 예전 검사는 통과했을 꾸민 주소
+                sec_note("forge", "알림 구독 주소를 꾸며 서버가 다른 곳으로 요청을 보내게 하려 함: " + ep[:120])
+            return False
+        return len(ep) < 1000 and len(s["keys"]["p256dh"]) < 200 and len(s["keys"]["auth"]) < 100
     except Exception:
         return False
 
