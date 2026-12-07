@@ -428,6 +428,7 @@ except Exception:
     pass
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024   # 보안: 아주 큰 요청으로 서버 메모리를 채우지 못하게 (가장 큰 정상 요청은 구독 보관 묶음)
 
 
 @app.after_request
@@ -1820,6 +1821,10 @@ def push_subscribe():
         cur = SUBS.get(ep)
         if cur is None and len(SUBS) >= MAX_SUBS:
             return jsonify({"ok": False, "full": True}), 400
+    if cur is None and not sec_newsub_ok():
+        return jsonify({"ok": False, "why": "잠시 뒤에 다시"}), 429
+    with PUSH_LOCK:
+        cur = SUBS.get(ep)
         prev = None
         if fresh:
             GONE.pop(eid, None)
@@ -2080,6 +2085,10 @@ def quiz_subscribe():
         old = QSUBS.get(ep)
         if not old and len(QSUBS) >= 3000:
             return jsonify({"ok": False}), 400
+    if not old and not sec_newsub_ok():
+        return jsonify({"ok": False, "why": "잠시 뒤에 다시"}), 429
+    with PUSH_LOCK:
+        old = QSUBS.get(ep)
         same = bool(old and old.get("p") == pid)
         revived = GONE.pop(ep_id(ep), None) is not None   # 끝난 주소로 적혀 있었는데 휴대폰이 다시 이음 → 다시 살아 있는 것으로
         rec = QSUBS[ep] = quiz_rec(s, pid, old.get("t") if same and not revived else None)
@@ -2289,6 +2298,26 @@ def sec_note(kind, detail=""):
         print("[보안]", kind, ev["ip"], ev["p"][:120])
     except Exception:
         pass
+
+
+SEC_NEWSUB = {}   # IP → [10분 번호, 새 구독 수]
+SEC_NEWSUB_MAX = 60   # 한 IP 에서 10분에 새로 만들 수 있는 알림 구독 (학교 와이파이는 모두 같은 IP 라 넉넉히)
+
+
+def sec_newsub_ok():
+    # 가짜 구독을 마구 만들어 자리(최대 3000)를 채우면 진짜 학생이 알림을 못 켠다(서비스 거부). 한 IP 의 새 구독 수를 막는다
+    ip, w = sec_ip(), int(time.time() // 600)
+    with SEC_LOCK:
+        r = SEC_NEWSUB.get(ip)
+        if not r or r[0] != w:
+            if len(SEC_NEWSUB) > 5000:
+                SEC_NEWSUB.clear()
+            r = SEC_NEWSUB[ip] = [w, 0]
+        r[1] += 1
+        n = r[1]
+    if n == SEC_NEWSUB_MAX + 1:
+        sec_note("rate", "10분에 알림 구독을 %d개 넘게 새로 만들려 함 (자리 채우기 공격)" % SEC_NEWSUB_MAX)
+    return n <= SEC_NEWSUB_MAX
 
 
 @app.before_request
