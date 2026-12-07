@@ -439,6 +439,9 @@ def safe_headers(resp):
     h.setdefault("X-Frame-Options", "SAMEORIGIN")
     h.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     h.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+    # 보안(12/7): https 로만 열기(HSTS), 다른 사이트가 틀에 넣기·플러그인·<base> 바꿔치기 막기 (인라인 스크립트는 그대로 둠)
+    h.setdefault("Strict-Transport-Security", "max-age=31536000")
+    h.setdefault("Content-Security-Policy", "frame-ancestors 'self'; object-src 'none'; base-uri 'self'")
     return resp
 app.json.ensure_ascii = False
 KST = ZoneInfo("Asia/Seoul")
