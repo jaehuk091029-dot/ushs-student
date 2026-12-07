@@ -111,6 +111,18 @@ var S = 0.2, CX = 780, CY = 650, FH = 3.6;
 function wx(px){ return (px - CX) * S; }
 function wz(py){ return (py - CY) * S; }
 
+var STAIR = {x1: wx(574), x2: wx(612), z1: wz(300), z2: wz(352), top: FH};   // 계단: z2(남쪽, 땅) → z1(북쪽, 테라스)
+var TERR = {x1: wx(556), x2: wx(627), z1: wz(246), z2: wz(300)};
+// 땅이 한 층 높은 곳(뒤쪽 언덕): 본관동·실험동·체육관·식당 말고는 1층이 땅에 묻혀 2층부터 보임(평면도에 1층이 없음).
+// [x1, y1, x2, y2] 위성 사진 칸. 이 위의 건물은 바닥 높이(base)가 1층
+var PLAT = [[612, 20, 1340, 283], [627, 283, 955, 384], [955, 276, 1340, 398], [955, 398, 1082, 414]].map(function(r){ return {x1: wx(r[0]), z1: wz(r[1]), x2: wx(r[2]), z2: wz(r[3])}; });
+function onPlat(x, z){ for (var i = 0; i < PLAT.length; i++){ var r = PLAT[i]; if (x >= r.x1 && x <= r.x2 && z >= r.z1 && z <= r.z2) return true; } return false; }
+function walkH(x, z){
+  if (onPlat(x, z)) return FH;
+  if (x > STAIR.x1 && x < STAIR.x2 && z > STAIR.z1 && z < STAIR.z2) return STAIR.top * (STAIR.z2 - z) / (STAIR.z2 - STAIR.z1);
+  if (x > TERR.x1 && x < TERR.x2 && z > TERR.z1 && z < TERR.z2) return FH;
+  return 0;
+}
 // 건물: [이름표 id, x1, y1, x2, y2, 층 수(음수면 높이 m), 벽 모양, 지붕, 바닥 층, 긴 쪽 창문 칸 수(0이면 저절로), 경사 지붕?]
 // 벽 모양: main 본관(1층 흰 벽 + 2~4층 벽돌 기둥 사이 하늘색 창), mainsolid 본관 탑 옆 벽돌, lab 실험동(1층 베이지 벽돌 + 흰 벽·세로 창),
 //          tan 황토색 벽돌(탐구·창의), dorm 기숙사, gym 체육관(붉은 벽돌·긴 세로 창), bluecor 하늘색 복도, glass 유리, gray·white
@@ -118,28 +130,28 @@ function wz(py){ return (py - CY) * S; }
 var BUILDINGS = [
   ["실험동", 262, 195, 556, 287, 5, "lab", "light", 0, 20],
   ["실험동", 556, 214, 614, 246, 2, "glass", "gray", 2, 0],
-  ["탐구동", 612, 228, 866, 283, 5, "tan", "gray", 0, 14],
-  ["탐구동", 627, 283, 668, 384, 5, "tan", "gray", 0, 6],
-  ["창의동", 840, 112, 1022, 190, 4, "tan", "gray", 0, 10],
-  ["창의동", 840, 190, 872, 252, 4, "tan", "gray", 0, 0],
-  ["창의동", 1022, 62, 1090, 215, 3, "tan", "light", 0, 0],
-  ["창의동", 866, 248, 1142, 276, 4, "bluecor", "gray", 0, 0],
-  ["흡연실", 1026, 32, 1086, 60, 1, "gray", "light", 0, 0],
+  ["탐구동", 612, 228, 866, 283, 4, "tan", "gray", 1, 14],
+  ["탐구동", 627, 283, 668, 384, 4, "teal", "gray", 1, 6],
+  ["창의동", 840, 112, 1022, 190, 4, "tan", "gray", 1, 10],
+  ["창의동", 840, 190, 872, 252, 4, "tan", "gray", 1, 0],
+  ["창의동", 1022, 62, 1090, 215, 2, "tan", "light", 1, 0],
+  ["창의동", 866, 248, 1142, 276, 3, "bluecor", "gray", 1, 0],
+  ["흡연실", 1026, 32, 1086, 60, 1, "gray", "light", 1, 0],
   ["본관동", 628, 384, 720, 470, 4, "mainsolid", "gray", 0, 5],
   ["본관동", 720, 384, 926, 470, 4, "main", "gray", 0, 9],
   ["본관동", 926, 384, 972, 470, 3, "main", "gray", 1, 2],      // '학교' 글씨 아래: 1층이 뚫린 통로(필로티), 2~4층만
   ["본관동", 926, 384, 972, 432, 1, "glass", "gray", 0, 2],     // 통로 안쪽 유리문(체육관 쪽 출입문)
-  ["본관동", 955, 276, 1082, 414, 4, "tan", "dark", 0, 0],
-  ["본관동", 872, 283, 955, 384, 3, "tan", "dark", 0, 0],
+  ["본관동", 955, 276, 1082, 414, 3, "tan", "dark", 1, 0],
+  ["본관동", 872, 283, 955, 384, 2, "tan", "dark", 1, 0],
   ["체육관", 965, 414, 1080, 618, -13, "gym", "mint", 0, 9],
-  ["기숙사C", 1140, 133, 1302, 192, 5, "dorm", "mint", 0, 14, 1],
-  ["기숙사B", 1140, 260, 1302, 316, 4, "dorm", "mint", 0, 14, 1],
+  ["기숙사C", 1140, 133, 1302, 192, 4, "dorm", "mint", 1, 14, 1],
+  ["기숙사B", 1140, 260, 1302, 316, 3, "dorm", "mint", 1, 14, 1],
   ["기숙사A", 1140, 398, 1302, 446, 4, "dorm", "slate", 0, 14, 1],
   ["기숙사A", 1246, 446, 1302, 602, 4, "dorm", "slate", 0, 13, 1],
   ["기숙사A", 1140, 446, 1246, 522, 2, "dorm", "green", 0, 0],
   ["기숙사A", 1140, 522, 1246, 602, 2, "gray", "dark", 0, 0],
-  ["기숙사", 1118, 118, 1150, 420, 5, "dorm", "mint", 0, 0],
-  ["기숙사", 1150, 192, 1176, 262, 5, "dorm", "mint", 0, 0],
+  ["기숙사", 1118, 118, 1150, 398, 4, "dorm", "mint", 1, 0],
+  ["기숙사", 1150, 192, 1176, 262, 4, "dorm", "mint", 1, 0],
   ["경비실", 283, 1240, 306, 1268, 1, "white", "dark", 0, 2]
 ];
 // 이름표와 누르면 나오는 설명. map: 교실 목록을 가져올 건물 이름(mapdata 의 건물)
@@ -254,6 +266,14 @@ var STYLE = {
     win(g, L, x + 17, y + 16, 30, 28, "#55697f", "#f2efe8", 1, on);
   },
   gym: function(g, L, x, y, f, b, on){ brick(g, x, y, PX, PX, "#97523c"); },
+  // 탐구동 서쪽 날개: 벽돌 기둥 사이 청록 유리 띠창(사진)
+  teal: function(g, L, x, y, f, b, on){
+    brick(g, x, y, PX, PX, "#c08f63");
+    g.fillStyle = "#dfe3e4"; g.fillRect(x, y + 12, PX, 34);
+    g.fillStyle = "#3f8c88"; g.fillRect(x + 1, y + 14, PX - 2, 30); g.fillStyle = "rgba(255,255,255,.2)"; g.fillRect(x + 1, y + 14, PX - 2, 8);
+    g.fillStyle = "#dfe3e4"; g.fillRect(x + 21, y + 14, 2, 30); g.fillRect(x + 42, y + 14, 2, 30);
+    if (L && on){ L.fillStyle = "#ffe3a0"; L.fillRect(x + 1, y + 14, PX - 2, 30); }
+  },
   bluecor: function(g, L, x, y, f, b, on){
     brick(g, x, y, PX, PX, "#a3b9d4", 1);
     win(g, L, x + 2, y + 18, 60, 28, "#56718e", "#eef2f6", 3, on);
@@ -266,7 +286,7 @@ var STYLE = {
   gray: function(g, L, x, y, f, b, on){ brick(g, x, y, PX, PX, "#bcb9b1", 1); win(g, L, x + 18, y + 18, 28, 24, "#58687a", "#e6e4de", 1, on); },
   white: function(g, L, x, y, f, b, on){ brick(g, x, y, PX, PX, "#eeede8", 1); win(g, L, x + 16, y + 18, 32, 26, "#5c7088", "#ffffff", 1, on); }
 };
-var PARC = {main: "#bb8a60", mainsolid: "#b98760", lab: "#f4f4f0", tan: "#c08f63", dorm: "#c69a6c", gym: "#97523c", bluecor: "#a3b9d4", glass: "#d9e2ea", gray: "#bcb9b1", white: "#eeede8"};
+var PARC = {teal: "#c08f63", main: "#bb8a60", mainsolid: "#b98760", lab: "#f4f4f0", tan: "#c08f63", dorm: "#c69a6c", gym: "#97523c", bluecor: "#a3b9d4", glass: "#d9e2ea", gray: "#bcb9b1", white: "#eeede8"};
 var FAC = {};
 function facade(style, fl, f0){
   f0 = f0 || 0;   // 2층부터 시작하는 상자(아래가 뚫린 곳)는 그림도 2층부터
@@ -412,7 +432,7 @@ function addBox(id, x1, y1, x2, y2, fl, st, roof, base, bays, gable){
   (BLD_MESH[id] = BLD_MESH[id] || []).push(m);
   var gh = gable ? Math.min(w, d) * .26 : 0;
   m.userData.spec = {w: w, h: h, d: d, nx: nx, nz: nz, fac: fac, roof: ROOFC[roof] || ROOFC.gray, base: base || 0, gable: gh};
-  if (!base) BOXES.push([wx(x1) - .4, wz(y1) - .4, wx(x2) + .4, wz(y2) + .4]);   // 걷기 때 못 들어가는 곳
+  if ((base || 0) <= 1 && h > 2) BOXES.push([wx(x1) - .4, wz(y1) - .4, wx(x2) + .4, wz(y2) + .4]);   // 걷기 때 못 들어가는 곳
   if (gable){
     // 경사 지붕(기숙사): 긴 쪽을 따라 용마루
     var hw = Math.min(w, d) / 2 + .4, L2 = long / 2 + .4, pts = w >= d
@@ -456,13 +476,25 @@ BUILDINGS.forEach(function(b){ addBox(b[0], b[1], b[2], b[3], b[4], b[5], b[6], 
 
 // 실험동과 탐구동·본관 사이 바깥 계단: 광장에서 2층 높이 테라스로 올라가는 넓은 계단, 옆은 꽃밭 비탈, 테라스 위 그늘막
 // (1층 평면도의 실험동 로비 옆 점선 테라스와 계단, 2층 평면도의 탐구동 서쪽 방풍현관 계단)
-var STAIR = {x1: wx(574), x2: wx(612), z1: wz(300), z2: wz(352), top: FH};   // 계단: z2(남쪽, 땅) → z1(북쪽, 테라스)
-var TERR = {x1: wx(556), x2: wx(627), z1: wz(246), z2: wz(300)};
-function walkH(x, z){
-  if (x > STAIR.x1 && x < STAIR.x2 && z > STAIR.z1 && z < STAIR.z2) return STAIR.top * (STAIR.z2 - z) / (STAIR.z2 - STAIR.z1);
-  if (x > TERR.x1 && x < TERR.x2 && z > TERR.z1 && z < TERR.z2) return FH;
-  return 0;
-}
+// 한 층 높은 땅(언덕): 옹벽(콘크리트·벽돌)과 위 바닥, 가운데 화단. 탐구동 서쪽 날개 아래엔 지나다니는 굴(사진의 '밑 구멍')
+(function(){
+  var wallM = lam("#b9b2a5"), topM = lam("#a9a691"), gardenM = lam("#6d9a4f");
+  PLAT.forEach(function(r){
+    var w = r.x2 - r.x1, d = r.z2 - r.z1;
+    var m = new T.Mesh(new T.BoxGeometry(w, FH, d), [wallM, wallM, topM, topM, wallM, wallM]);
+    m.position.set((r.x1 + r.x2) / 2, FH / 2, (r.z1 + r.z2) / 2); m.receiveShadow = true; m.castShadow = true; scene.add(m);
+    BOXES.push([r.x1, r.z1, r.x2, r.z2]); BOXES[BOXES.length - 1].terrace = true;
+  });
+  [[672, 290, 868, 330], [1180, 200, 1300, 255], [1180, 322, 1300, 392]].forEach(function(b){   // 화단(2층 평면도)
+    var gm = new T.Mesh(new T.PlaneGeometry((b[2] - b[0]) * S, (b[3] - b[1]) * S), gardenM); gm.rotation.x = -Math.PI / 2; gm.position.set(wx((b[0] + b[2]) / 2), FH + .05, wz((b[1] + b[3]) / 2)); gm.receiveShadow = true; scene.add(gm);
+  });
+  // 굴: 서쪽 옹벽에 어두운 입구 + 위 보, 가운데 기둥
+  var dark = lam("#2c2a28"), beamM = lam("#d9d4ca");
+  var hole = new T.Mesh(new T.BoxGeometry(8, 3, 6), dark); hole.position.set(wx(627) + 3.95, 1.5, wz(338)); scene.add(hole);
+  var bm = new T.Mesh(new T.BoxGeometry(.6, .5, 9), beamM); bm.position.set(wx(627) - .05, 3.15, wz(338)); scene.add(bm);
+  var col = new T.Mesh(new T.BoxGeometry(.5, 3, .5), beamM); col.position.set(wx(627) - .1, 1.5, wz(338)); col.castShadow = true; scene.add(col);
+})();
+
 (function(){
   var g = new T.Group(); scene.add(g);
   function add(m){ m.castShadow = m.receiveShadow = true; m.userData.pick = "계단"; PICKABLE.push(m); g.add(m); return m; }
@@ -512,7 +544,9 @@ function walkH(x, z){
   for (var f = 0; f < FL; f++){
     var y = 16 + (FL - 1 - f) * PX;
     g.fillStyle = "#3d5c96"; g.fillRect(0, y + PX - 5, W, 4);
-    if (f >= 1) [150, 210, 300, 360].forEach(function(u){ win(g, L, u, y + 18, 26, 26, "#4a627f", "#f4f6f8", 1, Math.random() < .7); g.fillStyle = "#fff"; g.fillRect(u - 7, y + 14, 4, 34); g.fillRect(u + 29, y + 14, 4, 34); });
+    // 사진: 층마다 흰 테 가로 창이 탑을 빙 둘러 있음(앞쪽 큰 유리벽 자리는 빼고), 1층은 유리로 한 바퀴
+    if (f === 0){ for (var xx = 0; xx < W; xx += 20){ g.fillStyle = "#6d8aa6"; g.fillRect(xx + 1, y + 10, 18, 48); g.fillStyle = "rgba(255,255,255,.25)"; g.fillRect(xx + 1, y + 10, 18, 12); g.fillStyle = "#eef2f6"; g.fillRect(xx, y + 10, 2, 48); if (Math.random() < .7){ L.fillStyle = "#ffe3a0"; L.fillRect(xx + 2, y + 10, 17, 48); } } }
+    else for (var u = 92; u < 470; u += 42){ g.fillStyle = "#f6f7f8"; g.fillRect(u - 3, y + 15, 36, 30); win(g, L, u, y + 18, 30, 24, "#4a627f", "#f6f7f8", 1, Math.random() < .7); }
   }
   // 앞(남쪽) 큰 유리벽: 1~3층, u 0.0~0.13 과 0.95~1.0
   function curtain(x0, x1){ for (var yy = 16 + 2 * PX; yy < 16 + 5 * PX - 4; yy += 22) for (var xx = x0; xx < x1; xx += 18){ g.fillStyle = "#566f8c"; g.fillRect(xx, yy, 16, 20); g.fillStyle = "rgba(255,255,255,.2)"; g.fillRect(xx, yy, 16, 6); if (Math.random() < .7){ L.fillStyle = "#ffe3a0"; L.fillRect(xx, yy, 16, 20); } } }
@@ -608,7 +642,7 @@ var STRIPE = lam("#fff", {map: stripeTex});
 })();
 // 쓰레기장·충전소 같은 작은 것
 [[1288, 562, 1306, 576, "#4e7a4e", "전기차충전소"], [1272, 690, 1292, 710, "#5f6a72", "전기차충전소"], [1290, 662, 1310, 676, "#3f6e8a", "전기차충전소"], [1180, 70, 1235, 108, "#8a8f94", "재활용 쓰레기장"]].forEach(function(b){
-  var m = new T.Mesh(new T.BoxGeometry((b[2] - b[0]) * S, 2.2, (b[3] - b[1]) * S), lam(b[4])); m.position.set(wx((b[0] + b[2]) / 2), 1.1, wz((b[1] + b[3]) / 2)); m.castShadow = true; m.userData.pick = b[5]; scene.add(m); PICKABLE.push(m);
+  var m = new T.Mesh(new T.BoxGeometry((b[2] - b[0]) * S, 2.2, (b[3] - b[1]) * S), lam(b[4])); m.position.set(wx((b[0] + b[2]) / 2), 1.1 + walkH(wx((b[0] + b[2]) / 2), wz((b[1] + b[3]) / 2)), wz((b[1] + b[3]) / 2)); m.castShadow = true; m.userData.pick = b[5]; scene.add(m); PICKABLE.push(m);
 });
 
 // ---------- 나무 (한 번에 많이 그리기) ----------
@@ -643,11 +677,11 @@ forest(-300, 1310, 1100, 1700, COARSE ? 60 : 110);
   }
   var trunk = new T.CylinderGeometry(.25, .35, 1, 5); trunk.translate(0, .5, 0);
   var all = TREES.ginkgo.concat(TREES.round);
-  inst(trunk, lam("#6b4b33"), all, function(d, p){ d.position.set(wx(p[0]), 0, wz(p[1])); d.scale.set(1, 2.6, 1); d.rotation.set(0, 0, 0); });
+  inst(trunk, lam("#6b4b33"), all, function(d, p){ d.position.set(wx(p[0]), walkH(wx(p[0]), wz(p[1])), wz(p[1])); d.scale.set(1, 2.6, 1); d.rotation.set(0, 0, 0); });
   var gk = new T.ConeGeometry(1.7, 5.6, 7); gk.translate(0, 5.2, 0);
-  inst(gk, lam("#e2b93b"), TREES.ginkgo, function(d, p){ d.position.set(wx(p[0]), 0, wz(p[1])); d.scale.setScalar(.9 + (p[1] % 7) / 30); });
+  inst(gk, lam("#e2b93b"), TREES.ginkgo, function(d, p){ d.position.set(wx(p[0]), walkH(wx(p[0]), wz(p[1])), wz(p[1])); d.scale.setScalar(.9 + (p[1] % 7) / 30); });
   var rd = new T.SphereGeometry(2.6, 8, 6); rd.translate(0, 4.4, 0);
-  inst(rd, lam("#4f8a3f"), TREES.round, function(d, p){ d.position.set(wx(p[0]), 0, wz(p[1])); d.scale.set(1, .85, 1); });
+  inst(rd, lam("#4f8a3f"), TREES.round, function(d, p){ d.position.set(wx(p[0]), walkH(wx(p[0]), wz(p[1])), wz(p[1])); d.scale.set(1, .85, 1); });
   var pn = new T.ConeGeometry(3.4, 10, 6); pn.translate(0, 5, 0);
   inst(pn, lam("#2f5e35"), TREES.pine, function(d, p){ var x = wx(p[0]), z = wz(p[1]); d.position.set(x, hgt(x, z) - .5, z); d.scale.setScalar(p[2]); d.rotation.y = p[0]; });
 })();
@@ -1027,7 +1061,7 @@ function physics(dt){
       G.v[j + 1] -= 26 * dt;
       G.p[j] += G.v[j] * dt; G.p[j + 1] += G.v[j + 1] * dt; G.p[j + 2] += G.v[j + 2] * dt;
       G.r[j] += G.w[j] * dt; G.r[j + 1] += G.w[j + 1] * dt; G.r[j + 2] += G.w[j + 2] * dt;
-      var key = ckey(G.p[j], G.p[j + 2]), top = DEB.get(key) || 0, hh = G.s[j + 1] / 2;
+      var key = ckey(G.p[j], G.p[j + 2]), top = DEB.has(key) ? DEB.get(key) : walkH(G.p[j], G.p[j + 2]), hh = G.s[j + 1] / 2;
       if (G.v[j + 1] < 0 && G.p[j + 1] - hh <= top){
         if (G.v[j + 1] < -7){ G.p[j + 1] = top + hh; G.v[j + 1] *= -.22; G.v[j] *= .45; G.v[j + 2] *= .45; G.w[j] *= .5; G.w[j + 2] *= .5; }
         else { G.p[j + 1] = top + hh; G.st[i] = 2; G.r[j] = Math.round(G.r[j] / 1.57) * 1.57 + (Math.random() - .5) * .3; G.r[j + 2] = Math.round(G.r[j + 2] / 1.57) * 1.57 + (Math.random() - .5) * .3; DEB.set(key, top + Math.min(G.s[j + 1], VB) * .8); }
