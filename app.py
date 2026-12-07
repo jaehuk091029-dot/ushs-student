@@ -2297,7 +2297,12 @@ SEC_RATE = {}          # IP → [이 분(分) 번호, 요청 수, 이미 적었�
 SEC_SEQ = [0]
 SEC_PATH = re.compile(r"(\.env|\.git|wp-|wordpress|phpmyadmin|\.php|/admin|/config|/etc/passwd|\.\./|%2e%2e|/server-status|\.aspx?|/cgi-bin|/\.aws|/actuator|/vendor/)", re.I)
 SEC_INJ = re.compile(r"(<\s*script|javascript:|on(error|load|mouseover)\s*=|<\s*iframe|union\s+select|'\s*or\s+'?1'?\s*=\s*'?1|;\s*drop\s+table|\$\{jndi:|\{\{.*\}\}|__proto__)", re.I)
-SEC_BOT = re.compile(r"(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|acunetix|burp|headlesschrome|zap/)", re.I)
+SEC_BOT = re.compile(r"(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|acunetix|burp|headlesschrome|zap/|wpscan|feroxbuster|dirb|whatweb|wafw00f|commix|hydra|xray|dalfox|katana|jaeles|w3af|arachni|skipfish|openvas|nessus|qualys|netsparker|invicti|appscan|phantomjs|selenium|puppeteer|playwright)", re.I)
+# AI 크롤러·AI 브라우저 에이전트·AI 보안 스캐너(Astra 등). 이름을 숨기면 못 잡으므로 '없는 주소를 마구 찔러보기'(sec_after)로도 본다
+SEC_AI = re.compile(r"(gptbot|chatgpt-user|oai-searchbot|claudebot|claude-user|claude-web|anthropic-ai|perplexity|bytespider|ccbot|google-extended|cohere-ai|astra|browser-use|browseruse|agentql|skyvern|multion|stagehand|browserbase)", re.I)
+# 브라우저가 아닌 프로그램(스크립트·명령줄). 앱은 브라우저로만 쓰므로 이런 이름이면 누가 직접 요청을 만들어 보내는 것
+SEC_SCRIPT = re.compile(r"^(curl|wget|python-requests|python-urllib|python-httpx|aiohttp|httpx|go-http-client|node-fetch|axios|undici|okhttp|java/|apache-httpclient|libwww-perl|scrapy|powershell|winhttp|postmanruntime|insomnia|httpie|rest-client|ruby|guzzle|php)", re.I)
+SEC_TRAP = "/internal-export/"   # robots.txt 에만 적어 둔 가짜 숨은 주소. 사람·앱은 절대 안 가고, 스캐너·AI 도구가 robots.txt 를 읽고 찾아온다
 SEC_SKIP = ("/cron/", "/api/push/blob", "/api/push/restore", "/api/quiz/push", "/api/quiz/ping", "/skill", "/sec/events")   # 서버끼리 부르는 주소는 요청 수를 세지 않음
 
 
@@ -2307,8 +2312,21 @@ def sec_ip():
     return (xf.split(",")[0].strip() or request.remote_addr or "")[:64]
 
 
+SEC_CAPN = {}   # (IP, 종류, 10분 번호) → 적은 수. 한 사람이 같은 종류로 1000칸을 채워 다른 증거를 밀어내지 못하게 20개까지
+SEC_404 = {}    # IP → [10분 번호, 없는 주소 수]
+
+
 def sec_note(kind, detail=""):
     try:
+        ck = (sec_ip(), kind, int(time.time() // 600))
+        with SEC_LOCK:
+            if len(SEC_CAPN) > 5000:
+                SEC_CAPN.clear()
+            n = SEC_CAPN[ck] = SEC_CAPN.get(ck, 0) + 1
+        if n > 20:
+            return
+        if n == 20:
+            detail = str(detail)[:200] + " (같은 IP·같은 종류가 10분에 20번을 넘어 이후는 생략)"
         SEC_SEQ[0] += 1
         ev = {"i": SEC_SEQ[0], "t": datetime.now(KST).strftime("%Y-%m-%d %H:%M:%S"), "k": kind,
               "ip": sec_ip(), "ua": (request.headers.get("User-Agent") or "")[:300],
@@ -2365,8 +2383,14 @@ def sec_watch():
             if SEC_INJ.search(body):
                 sec_note("inject", "보낸 내용에 스크립트·SQL 끼워 넣기 모양: " + body[:120])
         ua = request.headers.get("User-Agent") or ""
-        if SEC_BOT.search(ua):
+        if path.startswith(SEC_TRAP):
+            sec_note("trap", "robots.txt 에만 적힌 가짜 숨은 주소를 찾아옴 (스캐너·AI 해킹 도구가 흔히 함)")
+        if SEC_AI.search(ua):
+            sec_note("ai", "AI 도구 이름: " + SEC_AI.search(ua).group(0))
+        elif SEC_BOT.search(ua):
             sec_note("bot", "해킹 도구·자동 프로그램 이름: " + SEC_BOT.search(ua).group(0))
+        elif (not ua.strip() or SEC_SCRIPT.search(ua)) and path != "/status":   # /status 는 GitHub Actions 가 curl 로 서버를 깨우는 곳
+            sec_note("script", "브라우저가 아닌 프로그램으로 접속: " + (ua[:60] or "(이름 없음)"))
         ip, minute = sec_ip(), int(time.time() // 60)
         with SEC_LOCK:
             r = SEC_RATE.get(ip)
@@ -2389,6 +2413,18 @@ def sec_watch():
 def sec_after(resp):
     try:
         p = request.path or ""
+        if resp.status_code == 404 and not p.startswith(SEC_SKIP):
+            ip, w = sec_ip(), int(time.time() // 600)
+            with SEC_LOCK:
+                r = SEC_404.get(ip)
+                if not r or r[0] != w:
+                    if len(SEC_404) > 5000:
+                        SEC_404.clear()
+                    r = SEC_404[ip] = [w, 0]
+                r[1] += 1
+                n = r[1]
+            if n == 15:
+                sec_note("scan", "10분에 없는 주소를 15번 넘게 찔러봄 (이름을 숨긴 스캐너·AI 도구일 수 있음)")
         if p.startswith("/api/") and resp.status_code in (400, 403, 405, 413, 429) and not p.startswith(SEC_SKIP):
             sec_note("bad", "거절된 요청 %d" % resp.status_code)
         elif p == "/api/push/restore" and resp.status_code == 400 and push_on():
@@ -2396,6 +2432,21 @@ def sec_after(resp):
     except Exception:
         pass
     return resp
+
+
+@app.route("/robots.txt", methods=["GET"])
+def robots():
+    # AI 크롤러는 오지 말고, 모두 api·관리 주소는 긁지 말라는 안내. SEC_TRAP 은 일부러 적어 둔 함정(실제로는 없음)
+    ai = ["GPTBot", "ChatGPT-User", "OAI-SearchBot", "ClaudeBot", "Claude-User", "anthropic-ai", "PerplexityBot", "Bytespider", "CCBot", "Google-Extended", "cohere-ai"]
+    txt = "".join("User-agent: %s\nDisallow: /\n\n" % a for a in ai)
+    txt += "User-agent: *\nDisallow: /api/\nDisallow: /cron/\nDisallow: /sec/\nDisallow: /test\nDisallow: %s\n" % SEC_TRAP
+    return txt, 200, {"Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600"}
+
+
+@app.route(SEC_TRAP + "<path:rest>", methods=["GET", "POST"])
+@app.route(SEC_TRAP, methods=["GET", "POST"])
+def sec_trap(rest=""):
+    return "", 404
 
 
 @app.route("/sec/events", methods=["GET"])
