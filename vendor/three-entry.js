@@ -5,7 +5,7 @@ export {
   WebGLRenderer, Scene, PerspectiveCamera, Color, Fog, Vector2, Vector3, Raycaster, Group, Mesh, InstancedMesh,
   BufferGeometry, BoxGeometry, PlaneGeometry, CylinderGeometry, ConeGeometry, SphereGeometry, CircleGeometry, RingGeometry,
   Float32BufferAttribute, MeshLambertMaterial, MeshBasicMaterial, MeshStandardMaterial, LineBasicMaterial, LineSegments, EdgesGeometry,
-  HemisphereLight, DirectionalLight, AmbientLight, CanvasTexture, RepeatWrapping, SRGBColorSpace, Object3D, Matrix4, Quaternion,
+  HemisphereLight, DirectionalLight, AmbientLight, PointLight, CanvasTexture, RepeatWrapping, SRGBColorSpace, Object3D, Matrix4, Quaternion,
   PCFSoftShadowMap, DoubleSide, MathUtils, Shape, ShapeGeometry, ExtrudeGeometry, Box3, Sphere
 } from "three";
 export { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
