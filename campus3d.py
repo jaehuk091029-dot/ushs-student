@@ -532,8 +532,8 @@ function walkH(x, z){
   dome.position.set(x, H + .8, z); dome.castShadow = true; dome.userData.pick = "천체관측실"; scene.add(dome); PICKABLE.push(dome); own("천체관측실", dome);
   var slit = new T.Mesh(new T.BoxGeometry(1.1, 4.9, 4.9), lam("#3b4b5c")); slit.position.set(x, H + 1.6, z); slit.scale.set(1, .55, 1); scene.add(slit); own("천체관측실", slit);
   // 탑 앞 파란 입구 지붕과 붉은 문틀, ULSAN SCIENCE HIGH SCHOOL
-  // 주출입구: 평면도처럼 탑 바로 앞(남쪽)으로 길게 나온 현관인데, 사진처럼 남동쪽으로 비스듬히 꺾여 있음
-  var porch = new T.Group(); porch.position.set(x, 0, z); porch.rotation.y = .5; scene.add(porch); own("천체관측실", porch);
+  // 주출입구: 평면도처럼 탑 바로 앞(남쪽, 정면)으로 나온 현관
+  var porch = new T.Group(); porch.position.set(x, 0, z); porch.rotation.y = 0; scene.add(porch); own("천체관측실", porch);
   var cano = new T.Mesh(new T.BoxGeometry(6.5, .6, 9), lam("#2f4f86")); cano.position.set(0, 4.4, R + 3.6); cano.castShadow = true; porch.add(cano);
   var lip = new T.Mesh(new T.BoxGeometry(7.2, .9, .5), lam("#3d63a3")); lip.position.set(0, 4.3, R + 8.2); porch.add(lip);
   var vest = new T.Mesh(new T.BoxGeometry(4.2, 3.2, 2.6), new T.MeshLambertMaterial({color: "#9cc0dc", transparent: true, opacity: .7})); vest.position.set(0, 1.6, R + .6); porch.add(vest);   // 방풍현관(유리)
@@ -542,7 +542,7 @@ function walkH(x, z){
   [-3.4, 3.4].forEach(function(dx){ var p = new T.Mesh(new T.BoxGeometry(.35, 6.4, .35), red); p.position.set(dx, 3.2, R + 7.8); p.castShadow = true; porch.add(p); });
   var beam = new T.Mesh(new T.BoxGeometry(7.2, .35, .35), red); beam.position.set(0, 6.4, R + 7.8); porch.add(beam);
   var st = lam("#cfc9c0"); for (var q = 0; q < 3; q++){ var step = new T.Mesh(new T.BoxGeometry(7 + q * 1.2, .16, 1), st); step.position.set(0, .08 + (2 - q) * .16, R + 4 + q * .9); step.receiveShadow = true; porch.add(step); }
-  var sg = sign("ULSAN SCIENCE HIGH SCHOOL", 0, 4.3, R + 8.48, 6.6, .55, "#ffffff"); scene.remove(sg); porch.add(sg);
+  var sg = sign("ULSAN SCIENCE HIGH SCHOOL", 0, 4.3, R + 8.48, 6.4, .8, "#ffffff"); scene.remove(sg); porch.add(sg);
   porch.traverse(function(o){ if (o.isMesh){ o.userData.pick = "본관동"; PICKABLE.push(o); } });
   BOXES.push([x - 8, z - 8, x + 8, z + 8]);
 })();
@@ -550,7 +550,10 @@ function walkH(x, z){
 // 건물 벽의 글자
 function sign(text, x, y, z, w, h, color, rotY){
   var tex = canvasTex(1024, 128, function(g, cw, ch){
-    g.clearRect(0, 0, cw, ch); g.fillStyle = color; g.font = "800 88px 'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif";
+    g.clearRect(0, 0, cw, ch); g.fillStyle = color;
+    // 글씨가 길면 그림 폭에 다 들어가도록 글자 크기를 줄임(잘리지 않게)
+    var fs = 88, font = function(n){ return "800 " + n + "px 'Noto Sans KR','Malgun Gothic','Apple SD Gothic Neo',sans-serif"; };
+    g.font = font(fs); var tw = g.measureText(text).width; if (tw > cw * .94){ fs = Math.floor(fs * cw * .94 / tw); g.font = font(fs); }
     g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(text, cw / 2, ch / 2 + 4);
   });
   tex.wrapS = tex.wrapT = 1001;
