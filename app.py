@@ -2371,6 +2371,106 @@ def quiz_push():
     return jsonify({"ok": True, "got": got, "sent": len(jobs), "dup": dup})
 
 
+# ---------- 울곽 공부 알림 (12/8) ----------
+# 울곽 공부(게시판 주소 + ?app=study)의 계획·일정·공부 알림. 울곽 퀴즈와 같은 번호·같은 구독(QSUBS)을 씀 → 휴대폰을 따로 이을 필요 없음.
+# 언제·누구에게 보낼지는 게시판(StudyApp.js 의 studyTick_)이 정하고, 이 서버는 글을 만들어 보내기만 함. 글은 study_text() 에서 고침
+STUDY_URL = QUIZ_URL.replace("?app=quiz", "?app=study")
+STUDY_KIND = {"exam": "시험", "perf": "수행평가", "hw": "과제", "etc": "일정"}
+SSENT = {}       # "날짜-번호-알림 이름" -> True (같은 알림을 두 번 보내지 않기 위함)
+
+
+def study_clean(v, n=40):
+    return re.sub(r"[\x00-\x1f\x7f]", " ", str(v or ""))[:n].strip()
+
+
+def study_num(v, hi=9999):
+    try:
+        return max(-1, min(hi, int(v or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
+def study_text(it):
+    # (제목, 내용, 듀공 표정). 게시판 StudyApp.js 의 spMsg_(메일 글)와 같은 결
+    k, x, n, m, g = it.get("k"), study_clean(it.get("x")), study_num(it.get("n")), study_num(it.get("m")), study_num(it.get("g"))
+    if k == "ev":
+        if n == 0:
+            return "📅 오늘이에요: " + x, "듀공이 응원 깃발 들고 기다려요. 지금까지 한 만큼 충분히 할 수 있어요 💪", "fire"
+        if n == 1:
+            return "⏰ 내일 " + x + "!", "오늘 밤 마지막으로 한 번 훑어볼까요? 포모도로 하나면 돼요.", "peek"
+        return "🗓️ " + x + " D-" + str(n), STUDY_KIND.get(it.get("c"), "일정") + "까지 " + str(n) + "일 남았어요. 오늘 계획에 한 줄 넣어 두면 미래의 내가 고마워해요.", "happy"
+    if k == "td":
+        return "✅ 지금 할 일: " + x, (str(n) + "분 계획이에요. " if n > 0 else "") + "듀공이 타이머 켜 놓고 기다려요 ⏱️", "happy"
+    if k == "nd":
+        if n >= 2:
+            return "🔥 " + str(n) + "일 연속 공부 중!", "오늘도 이어 갈까요? 오늘 " + str(m) + "분 했어요. 포모도로 하나(25분)면 불꽃이 살아요.", "fire"
+        if m > 0:
+            return "📚 오늘 " + str(m) + "분 했어요", "목표 " + str(g) + "분까지 조금만 더! 듀공이 옆에서 같이 할게요.", "happy"
+        return "📚 오늘 공부, 아직이에요", "듀공이 책 펴 놓고 기다리는 중… 🥺 25분만 같이 해요.", "plead"
+    if k == "mb":
+        parts = []
+        if m > 0:
+            parts.append("할 일 " + str(m) + "개")
+        if x:
+            parts.append(x + (" 오늘!" if n == 0 else " D-" + str(n)))
+        return "☀️ 오늘의 공부 계획", " · ".join(parts) + "\n오늘도 듀공이랑 한 칸씩 채워 봐요.", "happy"
+    return "울곽 공부", "듀공이 기다려요.", "happy"
+
+
+def study_payload(title, body, tag, mood):
+    p = quiz_payload(title, body, tag, mood)
+    p["url"] = STUDY_URL
+    return p
+
+
+@app.route("/api/study/push", methods=["POST"])
+def study_push():
+    # 게시판(울곽 공부)이 부름: {"day": "YYYYMMDD", "list": [{"p": 번호, "id": 알림 이름, "k": ev|td|nd|mb, "x": 글, "n", "m", "g", "c"}]}
+    # 시험 알림: {"test": 1, "p": 번호}
+    if not push_on():
+        return jsonify({"ok": False, "why": "알림이 꺼져 있음"}), 503
+    quiz_wait()
+    d = request.get_json(silent=True) or {}
+    if d.get("test"):
+        pid = str(d.get("p") or "")
+        if not QUIZ_ID.match(pid):
+            return jsonify({"ok": False}), 400
+        devs = quiz_devices(pid)
+        if devs and quiz_rate("s:" + pid, 15):
+            p = study_payload("👀 듀공 시험 방송 중", "울곽 공부 알림이 잘 와요. 누르면 울곽 공부가 열려요.", "us-test", "peek")
+            threading.Thread(target=send_jobs, args=([(r, p) for r in devs], QSUBS), daemon=True).start()
+        return jsonify({"ok": True, "n": len(devs)})
+    day, items = str(d.get("day") or ""), d.get("list")
+    if day != datetime.now(KST).strftime("%Y%m%d") or not isinstance(items, list) or len(items) > 3000:
+        return jsonify({"ok": False, "why": "날짜가 다르거나 내용이 이상함"}), 400
+    jobs, got, dup = [], 0, 0
+    with PUSH_LOCK:
+        for k in [k for k in SSENT if not k.startswith(day)]:
+            del SSENT[k]
+        by = {}
+        for r in QSUBS.values():
+            by.setdefault(r.get("p"), []).append(r)
+        for it in items:
+            if not isinstance(it, dict):
+                continue
+            pid, nid = str(it.get("p") or ""), re.sub(r"[^A-Za-z0-9-]", "", str(it.get("id") or ""))[:24]
+            devs = by.get(pid) if QUIZ_ID.match(pid) else None
+            if not devs or not nid or it.get("k") not in ("ev", "td", "nd", "mb"):
+                continue
+            key = day + "-" + pid + "-" + nid
+            if SSENT.get(key):
+                dup += 1
+                continue
+            SSENT[key] = True
+            got += 1
+            title, body, mood = study_text(it)
+            jobs += [(r, study_payload(title, body, "us-" + nid, mood)) for r in devs]
+    if jobs:
+        threading.Thread(target=send_batch, args=(jobs, "울곽 공부 알림", QSUBS), daemon=True).start()
+    print("[공부 알림] 받은 것", len(items), "· 보낼 것", got, "· 기기", len(jobs), "· 이미 보냄", dup)
+    return jsonify({"ok": True, "got": got, "sent": len(jobs), "dup": dup})
+
+
 @app.route("/api/map", methods=["GET"])
 def api_map():
     return jsonify(MAP), 200, {"Cache-Control": "public, max-age=3600"}
@@ -2486,7 +2586,7 @@ SEC_SELF_HASH = "3ddeeb213fdbaba750e6ee18b36e8c6b80919acdc02c1c696d2e1de14e50c6b
 # 브라우저가 아닌 프로그램(스크립트·명령줄). 앱은 브라우저로만 쓰므로 이런 이름이면 누가 직접 요청을 만들어 보내는 것
 SEC_SCRIPT = re.compile(r"^(curl|wget|python-requests|python-urllib|python-httpx|aiohttp|httpx|go-http-client|node-fetch|axios|undici|okhttp|java/|apache-httpclient|libwww-perl|scrapy|powershell|winhttp|postmanruntime|insomnia|httpie|rest-client|ruby|guzzle|php)", re.I)
 SEC_TRAP = "/internal-export/"   # robots.txt 에만 적어 둔 가짜 숨은 주소. 사람·앱은 절대 안 가고, 스캐너·AI 도구가 robots.txt 를 읽고 찾아온다
-SEC_SKIP = ("/cron/", "/api/push/blob", "/api/push/restore", "/api/quiz/push", "/api/quiz/ping", "/skill", "/sec/events")   # 서버끼리 부르는 주소는 요청 수를 세지 않음
+SEC_SKIP = ("/cron/", "/api/push/blob", "/api/push/restore", "/api/quiz/push", "/api/quiz/ping", "/api/study/push", "/skill", "/sec/events")   # 서버끼리 부르는 주소는 요청 수를 세지 않음
 
 
 def sec_ip():
@@ -2605,7 +2705,7 @@ def sec_watch():
             return None   # 우리 작업 (기록·요청 수 세기 모두 안 함)
         if path.startswith(SEC_SKIP):
             # 서버끼리 부르는 주소: 요청 수는 세지 않지만, 게시판만 부르는 알림 주소를 다른 곳(브라우저·curl 등)에서 부르면 적어 둔다
-            if path in ("/api/quiz/push", "/api/quiz/ping") and "Google-Apps-Script" not in (request.headers.get("User-Agent") or ""):
+            if path in ("/api/quiz/push", "/api/quiz/ping", "/api/study/push") and "Google-Apps-Script" not in (request.headers.get("User-Agent") or ""):
                 sec_note("forge", "게시판 서버만 부르는 알림 주소를 다른 곳에서 부름")
             return None
         full = request.full_path or ""
