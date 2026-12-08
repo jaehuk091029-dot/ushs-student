@@ -1024,7 +1024,16 @@ self.addEventListener("push", function(e){
   // 알림을 먼저 띄움(아이폰은 받은 알림을 안 띄우면 알림 권한을 거둬 감). 그와 함께 열린 화면과 서버에 '도착했다'고 알려 줌
   var opt = {body: d.body || "", icon: "/icon.png?v=2", badge: "/icon.png?v=2", tag: d.tag || "meal", data: {url: d.url || "/"}};
   if (d.tag === "test") opt.renotify = true;   // 시험 알림은 여러 번 눌러도 그때마다 울리게 (같은 tag 는 소리 없이 바뀌기만 함)
-  var show = self.registration.showNotification(d.title || "급식 알림", opt);
+  var title = d.title || "급식 알림";
+  // 휴대폰이 절전 등으로 알림을 붙잡고 있다가 몇 시간 뒤(예: 밤 12시)에야 넘겨주는 일이 있음.
+  // 보낸 지 1시간 30분이 넘은 끼니 알림은 소리 없이, 언제 급식인지 날짜를 붙여 '늦게 도착'이라고 띄움 (안 띄우면 브라우저가 다른 알림을 대신 띄움)
+  var at = Number(d.at) || 0;
+  if (at && /^meal-/.test(d.tag || "") && Date.now() / 1000 - at > 5400){
+    var t = new Date(at * 1000);
+    title = (t.getMonth() + 1) + "월 " + t.getDate() + "일 " + (d.w || "") + " 급식 (늦게 도착)";
+    opt.silent = true;
+  }
+  var show = self.registration.showNotification(title, opt);
   var tell = self.clients.matchAll({type: "window", includeUncontrolled: true}).then(function(list){
     list.forEach(function(c){ c.postMessage({type: "meal-push", tag: d.tag || "", k: d.k || ""}); });
   }).catch(function(){});

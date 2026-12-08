@@ -1792,7 +1792,7 @@ def meal_push_tick(now=None):
             stat = {"k": key, "n": slot[1], "at": now.strftime("%m-%d %H:%M:%S"), "to": len(targets), "ok": 0, "gone": 0, "fail": 0, "seen": 0}
             SLOTS.append(stat)
             del SLOTS[:-12]
-        payload = {"title": "오늘 " + slot[1] + " 급식", "body": ", ".join(menu), "tag": "meal-" + key, "url": "/#meal", "k": key, "w": slot[1]}
+        payload = {"title": "오늘 " + slot[1] + " 급식", "body": ", ".join(menu), "tag": "meal-" + key, "url": "/#meal", "k": key, "w": slot[1], "at": int(time.time())}   # at: 보낸 때(휴대폰이 늦게 받으면 화면에 그렇다고 적음)
         threading.Thread(target=send_batch, args=([(s, payload) for s in targets], payload["title"]),
                          kwargs={"ttl": MEAL_TTL, "topic": "meal", "stat": stat}, daemon=True).start()
         return {"ok": True, "sent": len(targets)}
