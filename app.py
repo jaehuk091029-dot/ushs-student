@@ -2477,7 +2477,12 @@ SEC_PATH = re.compile(r"(\.env|\.git|wp-|wordpress|phpmyadmin|\.php|/admin|/conf
 SEC_INJ = re.compile(r"(<\s*script|javascript:|on(error|load|mouseover)\s*=|<\s*iframe|union\s+select|'\s*or\s+'?1'?\s*=\s*'?1|;\s*drop\s+table|\$\{jndi:|\{\{.*\}\}|__proto__)", re.I)
 SEC_BOT = re.compile(r"(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|acunetix|burp|headlesschrome|zap/|wpscan|feroxbuster|dirb|whatweb|wafw00f|commix|hydra|xray|dalfox|katana|jaeles|w3af|arachni|skipfish|openvas|nessus|qualys|netsparker|invicti|appscan|phantomjs|selenium|puppeteer|playwright)", re.I)
 # AI 크롤러·AI 브라우저 에이전트·AI 보안 스캐너(Astra 등). 이름을 숨기면 못 잡으므로 '없는 주소를 마구 찔러보기'(sec_after)로도 본다
-SEC_AI = re.compile(r"(gptbot|chatgpt-user|oai-searchbot|claudebot|claude-user|claude-web|anthropic-ai|perplexity|bytespider|ccbot|google-extended|cohere-ai|astra|browser-use|browseruse|agentql|skyvern|multion|stagehand|browserbase)", re.I)
+SEC_AI = re.compile(r"(astra|browser-use|browseruse|agentql|skyvern|multion|stagehand|browserbase)", re.I)
+# AI 비서가 사람 대신 페이지를 읽기만 하는 것(ChatGPT·Claude 에게 "이 사이트 봐 줘")과 AI 크롤러. 공격은 아니라 '참고'로만 적는다(메일 X, 12/8 사용자 요청).
+# 이런 요청이 숨은 주소를 찌르거나 끼워 넣기를 하면 그건 scan·inject 로 따로 적힌다
+SEC_AIVIEW = re.compile(r"(chatgpt-user|claude-user|perplexity-user|mistralai-user|oai-searchbot|claude-searchbot|gptbot|claudebot|claude-web|anthropic-ai|perplexitybot|bytespider|ccbot|google-extended|cohere-ai|meta-externalagent|applebot-extended)", re.I)
+# 우리(주인·프로젝트의 Claude) 작업 표시: 헤더 X-Ushs-Self 또는 주소 끝 ?_self= 에 비밀 값을 붙이면 기록하지 않는다. 여기엔 해시만 둔다(값은 프로젝트 메모 security-monitor.md)
+SEC_SELF_HASH = "3ddeeb213fdbaba750e6ee18b36e8c6b80919acdc02c1c696d2e1de14e50c6bf"
 # 브라우저가 아닌 프로그램(스크립트·명령줄). 앱은 브라우저로만 쓰므로 이런 이름이면 누가 직접 요청을 만들어 보내는 것
 SEC_SCRIPT = re.compile(r"^(curl|wget|python-requests|python-urllib|python-httpx|aiohttp|httpx|go-http-client|node-fetch|axios|undici|okhttp|java/|apache-httpclient|libwww-perl|scrapy|powershell|winhttp|postmanruntime|insomnia|httpie|rest-client|ruby|guzzle|php)", re.I)
 SEC_TRAP = "/internal-export/"   # robots.txt 에만 적어 둔 가짜 숨은 주소. 사람·앱은 절대 안 가고, 스캐너·AI 도구가 robots.txt 를 읽고 찾아온다
@@ -2556,6 +2561,14 @@ def sec_newsub_ok():
     return n <= SEC_NEWSUB_MAX
 
 
+def sec_self():
+    try:
+        k = request.headers.get("X-Ushs-Self") or request.args.get("_self") or ""
+        return bool(k) and hmac.compare_digest(hashlib.sha256(k.encode()).hexdigest(), SEC_SELF_HASH)
+    except Exception:
+        return False
+
+
 def sec_render_check(path, ua):
     # Render 가 서버가 살아 있는지 보는 요청(안쪽 주소에서, 또는 Go 프로그램이 첫 화면만 봄)은 공격이 아님 (12/7 실제 기록에서 확인)
     ip = sec_ip()
@@ -2588,6 +2601,8 @@ def sec_merge(evs):
 def sec_watch():
     try:
         path = request.path or ""
+        if sec_self():
+            return None   # 우리 작업 (기록·요청 수 세기 모두 안 함)
         if path.startswith(SEC_SKIP):
             # 서버끼리 부르는 주소: 요청 수는 세지 않지만, 게시판만 부르는 알림 주소를 다른 곳(브라우저·curl 등)에서 부르면 적어 둔다
             if path in ("/api/quiz/push", "/api/quiz/ping") and "Google-Apps-Script" not in (request.headers.get("User-Agent") or ""):
@@ -2612,6 +2627,8 @@ def sec_watch():
             sec_note("trap", "robots.txt 에만 적힌 가짜 숨은 주소를 찾아옴 (스캐너·AI 해킹 도구가 흔히 함)")
         if SEC_AI.search(ua):
             sec_note("ai", "AI 도구 이름: " + SEC_AI.search(ua).group(0))
+        elif SEC_AIVIEW.search(ua):
+            sec_note("aiview", "AI 비서·크롤러가 페이지를 읽음: " + SEC_AIVIEW.search(ua).group(0))
         elif SEC_BOT.search(ua):
             sec_note("bot", "해킹 도구·자동 프로그램 이름: " + SEC_BOT.search(ua).group(0))
         elif (not ua.strip() or SEC_SCRIPT.search(ua)) and path != "/status" and not sec_render_check(path, ua):   # /status 는 GitHub Actions 가 curl 로 서버를 깨우는 곳
@@ -2638,6 +2655,8 @@ def sec_watch():
 def sec_after(resp):
     try:
         p = request.path or ""
+        if sec_self():
+            return resp
         if resp.status_code == 404 and not p.startswith(SEC_SKIP):
             ip, w = sec_ip(), int(time.time() // 600)
             with SEC_LOCK:
