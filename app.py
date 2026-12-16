@@ -1041,7 +1041,7 @@ def timetable(utter, user=""):
     d = [x for x in tt_week(g, c, day) if x["date"] == day][0]
     if not d["periods"]:
         return reply([simple_text(head + "\n\n시간표가 없어요. 휴업일·방학이거나 아직 나이스에 올라오지 않았을 수 있어요.")], q)
-    return reply([simple_text(head + "\n\n" + tt_day_text(d))], q)
+    return reply([simple_text(head + "\n\n" + tt_day_text(d) + "\n\n수업 교실은 나이스에 없어요. '수학1실 어디'처럼 교실 이름을 물으면 자리를 알려 드려요.")], q)
 
 
 # ---------- 행사 ----------

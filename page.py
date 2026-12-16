@@ -210,6 +210,8 @@ a.row:hover .t, .links a:hover{text-decoration:underline}
 .ttg .c{min-height:44px; background:#fff}
 .ttg .c.now{background:#fbf0e1}
 .ttg .c.x{color:#bbb}
+.ttg .c.go{cursor:pointer}
+.ttg .c.go:hover, .ttg .c.go:focus{background:#f3e7d6; outline:none; text-decoration:underline}
 .ttg .c.off{color:#999; background:#f8f7f5; font-size:12px}
 .ttnote{font-size:12.5px; color:#777; margin:6px 0 0}
 #ttpick .cap{font-size:14.5px; color:#444; margin:0 0 2px}
@@ -1223,6 +1225,22 @@ footer a{text-decoration:underline}
     cb.textContent = ""; cb.hidden = !TT.pickG;
     if (TT.pickG) for (var k = 1; k <= (cl[TT.pickG] || 4); k++) (function(k){ chip(cb, k + "반", TT.pickG === TT.g && k === TT.c, function(){ TT.g = TT.pickG; TT.c = k; ttSave(TT.g, TT.c); $("ttpick").hidden = true; loadTT(""); }); })(k);
   }
+  // 나이스 시간표에는 수업 교실이 없음(우리 학교는 강의실 칸에 반 번호만 들어 있음) → 과목 이름으로 지도에서 그 과목 교실을 찾아 줌
+  var TT_ROOM = [
+    [/물리|전자기|역학|양자|열역학/, "물리"], [/화학/, "화학"], [/생명|생물|유전|세포/, "생물"], [/지구|천문|천체|기상|해양/, "지구"],
+    [/수학|대수|기하|미적|확률|통계|해석/, "수학"], [/국어|문학|독서|화법|작문|언어|매체/, "국어"], [/영어|English/i, "영어"],
+    [/사회|역사|한국사|윤리|경제|지리|정치|법/, "사회"], [/정보|프로그래밍|인공지능|컴퓨터|데이터|알고리즘/, "정보"],
+    [/음악/, "음악실"], [/미술/, "미술실"], [/체육|운동|스포츠/, "체육관"]
+  ];
+  function ttRoomKw(t){
+    t = String(t || "").replace(/\[[^\]]*\]/g, "");
+    for (var i = 0; i < TT_ROOM.length; i++) if (TT_ROOM[i][0].test(t)){
+      var k = TT_ROOM[i][1];
+      return /실험/.test(t) && i < 4 ? k + "실험" : k;
+    }
+    return "";
+  }
+  function ttGoRoom(kw){ if (!MAP.length) return; $("mq").value = kw; mapQuery(kw, false); go("s-map"); }
   function drawTT(d){
     var box = $("ttbox"); box.textContent = "";
     $("ttchg").hidden = false;
@@ -1245,11 +1263,15 @@ footer a{text-decoration:underline}
       days.forEach(function(x){
         var t = x.p[i], cls = "c" + (x.date === d.today ? " now" : "");
         if (!x.p.length) g.appendChild(el("div", cls + " off", i ? "" : "수업 없음"));
-        else g.appendChild(el("div", cls + (t ? "" : " x"), t || "-"));
+        else {
+          var kw = t ? ttRoomKw(t) : "", cell = el("div", cls + (t ? "" : " x") + (kw ? " go" : ""), t || "-");
+          if (kw){ cell.setAttribute("role", "button"); cell.tabIndex = 0; cell.title = kw + " 교실 지도에서 찾기"; cell.onclick = function(){ ttGoRoom(kw); }; cell.onkeydown = function(e){ if (e.key === "Enter") ttGoRoom(kw); }; }
+          g.appendChild(cell);
+        }
       });
     }
     box.appendChild(g);
-    box.appendChild(el("p", "ttnote", "나이스에 올라온 시간표예요. 바뀐 수업은 반영이 늦을 수 있어요."));
+    box.appendChild(el("p", "ttnote", "나이스에 올라온 시간표예요. 바뀐 수업은 반영이 늦을 수 있어요. 나이스에는 수업 교실이 없어서, 과목을 누르면 학교 지도에서 그 과목 교실들을 찾아 보여 줘요."));
   }
   function loadTT(mon){
     TT.manual = !!mon;
