@@ -501,6 +501,10 @@ def neis(service, params, with_school=True):
         return hit[1]
     if getattr(NEIS_CACHE_ONLY, "on", False):
         raise LookupError("cache-only")   # 첫 화면에 미리 넣을 때(boot_script)는 나이스에 새로 묻지 않음
+    if not neis_budget_ok():
+        if hit:
+            return hit[1]   # 한도를 넘긴 사람에게는 예전 답만
+        raise LookupError("neis-budget")
     try:
         r = requests.get("https://open.neis.go.kr/hub/" + service, params=q, timeout=NEIS_TIMEOUT)
         data = r.json()
@@ -513,6 +517,34 @@ def neis(service, params, with_school=True):
         rows = data[service][1].get("row", [])
     cache[key] = (time.time(), rows)
     return rows
+
+
+NEIS_BUDGET = {}      # IP → [10분 번호, 나이스에 새로 물은 수]
+NEIS_BUDGET_MAX = 80  # 보안(12/16): 한 IP 가 10분에 보관함에 없는 날짜·반을 골라 나이스에 새로 묻게 할 수 있는 수
+
+
+def neis_budget_ok():
+    # 보안(12/16): 날짜·학년·반·주를 하나씩 바꿔 가며 마구 물으면 매번 나이스에 새로 묻게 되어
+    # 서버가 느려지고 나이스 인증키 사용량이 쌓인다(키가 막히면 모든 학생의 급식이 안 나옴). 사람(IP)마다 10분에 80번까지만 새로 묻는다.
+    # 카카오 챗봇·알림 같은 서버끼리 부르는 주소와 우리 작업 표시가 붙은 요청은 세지 않는다
+    try:
+        from flask import has_request_context
+        if not has_request_context() or (request.path or "").startswith(SEC_SKIP) or sec_self():
+            return True
+        ip, w = sec_ip(), int(time.time() // 600)
+        with SEC_LOCK:
+            r = NEIS_BUDGET.get(ip)
+            if not r or r[0] != w:
+                if len(NEIS_BUDGET) > 5000:
+                    NEIS_BUDGET.clear()
+                r = NEIS_BUDGET[ip] = [w, 0]
+            r[1] += 1
+            n = r[1]
+        if n == NEIS_BUDGET_MAX + 1:
+            sec_note("rate", "10분에 나이스 새 조회를 %d번 넘게 일으킴 (날짜·반을 바꿔 가며 마구 묻기, 인증키 사용량 공격)" % NEIS_BUDGET_MAX)
+        return n <= NEIS_BUDGET_MAX
+    except Exception:
+        return True
 
 
 def school_code():
@@ -963,6 +995,27 @@ def tt_week(grade, cls, day):
     return [{"date": datetime.strptime(k, "%Y%m%d").date(), "periods": v} for k, v in sorted(days.items())]
 
 
+TT_NEW = {}   # IP → [10분 번호, 새로 기억한 사람 수]
+
+
+def tt_new_ok():
+    # 보안(12/16): 가짜 사용자 번호로 /skill 을 마구 불러 '고른 반' 기억 5000칸을 채우면 진짜 학생 기억이 밀려 지워진다.
+    # 한 IP 에서 10분에 새로 기억하는 사람을 300명까지만 (카카오 서버에서 오는 진짜 요청은 이보다 훨씬 적음)
+    try:
+        ip, w = sec_ip(), int(time.time() // 600)
+    except Exception:
+        return True
+    r = TT_NEW.get(ip)
+    if not r or r[0] != w:
+        if len(TT_NEW) > 2000:
+            TT_NEW.clear()
+        r = TT_NEW[ip] = [w, 0]
+    r[1] += 1
+    if r[1] == 301:
+        sec_note("rate", "10분에 챗봇 '고른 반' 기억을 300명 넘게 새로 만들려 함 (기억 칸 채우기)")
+    return r[1] <= 300
+
+
 def tt_valid(g, c, classes=None):
     classes = classes or tt_classes()
     return 1 <= g <= TT_GRADES and 1 <= c <= classes.get(g, TT_CLASSES_DEFAULT)
@@ -1006,7 +1059,7 @@ def timetable(utter, user=""):
         n = classes.get(g, TT_CLASSES_DEFAULT)
         q = [quick(f"{g}학년 {k}반", f"{g}학년 {k}반 시간표") for k in range(1, n + 1)][:9] + [quick("처음으로")]
         return reply([simple_text(f"{g}학년 몇 반인가요?")], q)
-    if key and saved != f"{g}-{c}":
+    if key and saved != f"{g}-{c}" and (key in TT_USERS or tt_new_ok()):
         if len(TT_USERS) >= TT_USERS_MAX and key not in TT_USERS:
             TT_USERS.pop(next(iter(TT_USERS)))
         TT_USERS[key] = f"{g}-{c}"
@@ -1512,7 +1565,7 @@ def api_info():
 caledit.init(app, neis, today,
              (hashlib.sha256(("cal:" + NEIS_KEY).encode()).digest() if NEIS_KEY else os.urandom(32)),
              lambda: (TERM_TITLE, TERM_MONTHS, TERM),
-             lambda kind, text: sec_note(kind, text))
+             lambda kind, text: sec_note(kind, text), lambda: sec_ip())
 
 
 @app.route("/api/timetable", methods=["GET"])
@@ -1584,7 +1637,7 @@ PUSH_HOST = SELF_URL.replace("https://", "") or "ushs-student.onrender.com"
 INSTANCE = os.environ.get("RENDER_INSTANCE_ID", "") or hashlib.sha256(os.urandom(16)).hexdigest()[:10]
 STARTED = datetime.now(KST).strftime("%m-%d %H:%M:%S")
 PUSH_HOSTS = ("fcm.googleapis.com", ".push.services.mozilla.com", ".notify.windows.com", ".push.apple.com")
-GONE_DAYS = 45            # 끝난 주소를 기억하는 날 수
+GONE_DAYS = 400           # 끝난 주소를 기억하는 날 수. 보안(12/16): 저장소가 공개라 push-data 가지의 아주 예전 묶음을 다시 보내 끝난 구독을 되살리지 못하게 길게 (45→400일)
 MEAL_TTL = 2 * 3600       # 휴대폰이 꺼져 있다가 2시간 안에 켜지면 그때라도 받음 (그보다 늦은 끼니 알림은 버림)
 RETRY_WAITS = (15, 60)    # 알림 서비스가 잠깐 안 될 때(시간 초과·429·5xx) 다시 보내기 전에 기다리는 초
 MEAL_KEY = re.compile(r"^\d{8}-\d$")
@@ -2787,7 +2840,8 @@ def test():
     q = request.args.get("q", "")
     b = request.args.get("block", "")
     try:
-        return jsonify(handle(q, b, request.args.get("u", "")[:40]))
+        # 보안(12/16): 아무나 /test?u=... 로 남의 '고른 반' 기억을 바꾸거나 5000칸을 채우지 못하게, u 는 우리 작업 표시가 있을 때만
+        return jsonify(handle(q, b, request.args.get("u", "")[:40] if sec_self() else ""))
     except Exception as e:
         # 오류 내용은 서버 기록(Render Logs)에만 남김. 나이스 연결 오류에는 인증키가 든 주소가 함께 적히므로 화면에 그대로 보여 주면 안 됨
         print("[오류] /test", repr(e))
@@ -2870,9 +2924,59 @@ def sec_note(kind, detail=""):
             ev["d"] = (ev["d"] + " · IP 를 " + fk + " 로 꾸미려 함")[:340]
         with SEC_LOCK:
             SEC_LOG.append(ev)
+        sec_net_tag(ev)
         print("[보안]", kind, ev["ip"], ev["p"][:120])
     except Exception:
         pass
+
+
+# 보안(12/16): VPN·데이터센터(클라우드 서버) 주소 표시. 기록에 남는 수상한 요청만, IP 의 역방향 이름(PTR)을 무료 DNS 로 물어 봄
+# (밖의 유료 IP 조회 서비스에 학생 IP 를 보내지 않음). 집·학교·휴대폰 통신사 주소는 보통 해당 없음. 확실한 판정이 아니라 '의심' 표시
+SEC_NET = {}   # IP → 표시 글 ("" = 해당 없음)
+SEC_NET_POOL = ThreadPoolExecutor(max_workers=2)
+SEC_NET_WORDS = re.compile(r"(vpn|proxy|tor-?exit|torexit|nordvpn|expressvpn|surfshark|mullvad|proton|privateinternetaccess|cyberghost|windscribe|"
+                           r"amazonaws|compute\.internal|googleusercontent|bc\.googleusercontent|cloudapp\.net|azure|digitalocean|linode|akamai|vultr|choopa|"
+                           r"ovh|hetzner|contabo|m247|datacamp|cdn77|leaseweb|scaleway|oraclecloud|aliyun|alibaba|tencent|hostinger|ionos|"
+                           r"servers?\.|vps|dedicated|colo|hosting|hosted-by|datacenter|data-center|clients\.your-server)", re.I)
+
+
+def sec_net_look(ip):
+    import socket
+    try:
+        host = socket.gethostbyaddr(ip)[0].lower()
+    except Exception:
+        return ""
+    m = SEC_NET_WORDS.search(host)
+    return ("VPN·데이터센터 의심(" + host[:60] + ")") if m else ""
+
+
+def sec_net_tag(ev):
+    # 기록을 늦추지 않게 뒤에서 물어 보고, 답이 오면 그 기록의 설명(d)에 덧붙임. 같은 IP 는 다시 묻지 않음
+    ip = ev.get("ip") or ""
+    if not ip or sec_render_check_ip(ip):
+        return
+
+    def work():
+        tag = SEC_NET.get(ip)
+        if tag is None:
+            tag = sec_net_look(ip)
+            if len(SEC_NET) > 3000:
+                SEC_NET.clear()
+            SEC_NET[ip] = tag
+        if tag:
+            with SEC_LOCK:
+                ev["d"] = (ev["d"] + " · " + tag)[:400]
+    try:
+        if ip in SEC_NET:
+            work()
+        else:
+            SEC_NET_POOL.submit(work)
+    except Exception:
+        pass
+
+
+def sec_render_check_ip(ip):
+    return ip.startswith(("127.", "10.", "192.168.", "::1")) or bool(re.match(r"^172\.(1[6-9]|2\d|3[01])\.", ip))
 
 
 SEC_NEWSUB = {}   # IP → [10분 번호, 새 구독 수]

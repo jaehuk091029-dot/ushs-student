@@ -37,6 +37,7 @@ KINDS = ("", "휴일", "시험")
 MAX_ITEMS = 400
 MAX_EDITORS = 60
 TOKEN_HOURS = 12
+LINKISH = re.compile(r"(https?:|www\.|://|[a-z0-9-]+\.(com|net|org|kr|io|me|ly|gl|co|app|xyz|site|link|info|top|to|gg)\b|\b(bit\.ly|t\.co|han\.gl|me2\.do|vo\.la|url\.kr)\b)", re.I)
 
 CAL = {}                    # 고친 일정 (비어 있으면 app.py 의 기본 TERM)
 CAL_LOCK = threading.Lock()
@@ -111,7 +112,7 @@ def iso_ok(s):
         return None
 
 
-def clean_items(rows):
+def clean_items(rows, links_ok=False):
     # 보낸 표를 검사해서 [[시작, 끝, 이름, 종류], ...] 로. 잘못된 줄이 있으면 (None, 몇째 줄·이유)
     if not isinstance(rows, list) or len(rows) > MAX_ITEMS:
         return None, "줄 수가 너무 많아요 (최대 %d줄)" % MAX_ITEMS
@@ -130,6 +131,9 @@ def clean_items(rows):
             return None, "%d번째 줄 기간이 너무 길어요 (120일까지)" % i
         if not name:
             return None, "%d번째 줄 이름이 비었어요" % i
+        if not links_ok and LINKISH.search(name):
+            # 보안(12/16): 학사일정은 모든 학생 앱·챗봇에 보이므로 주소를 넣어 가짜 사이트로 꾀는 데(피싱) 쓰이지 않게 주소 모양은 받지 않음
+            return None, "%d번째 줄 이름에 인터넷 주소는 넣을 수 없어요" % i
         if kind not in KINDS:
             kind = ""
         key = (s, e, name)
@@ -184,7 +188,7 @@ def merge(d):
         return
     try:
         at = int(d.get("at") or 0)
-        items, err = clean_items(d.get("items") or [])
+        items, err = clean_items(d.get("items") or [], links_ok=True)   # 보관된 것은 예전 규칙으로 저장됐을 수 있음
         months = clean_months(d.get("months") or [])
         if err or not months:
             return
@@ -250,7 +254,7 @@ def save_doc(email, title, months, items, what, acl=None):
             "open": bool(base.get("open")),
             "by": email if items is not None else base.get("by", ""),
             "log": [{"t": int(time.time() * 1000), "by": email, "what": what}] + list(base.get("log") or []),
-            "prev": prev[:5],
+            "prev": keep_prev(prev, email),
         }
         if acl:
             doc["editors"], doc["open"] = acl
@@ -258,6 +262,16 @@ def save_doc(email, title, months, items, what, acl=None):
         CAL.clear()
         CAL.update(doc)
         return doc["at"]
+
+
+def keep_prev(prev, email):
+    # 되돌리기용 예전 모습 5개. 보안(12/16): 한 사람이 6번 넘게 연달아 저장해 다른 사람이 만든 모습을 모두 밀어내면
+    # (예: '학교 계정 누구나'를 켰을 때 장난 저장) 되돌릴 수 없게 되므로, 다른 사람이 만든 가장 최근 모습 하나는 늘 남김
+    out = prev[:5]
+    if any(p.get("by") != email for p in out):
+        return out
+    other = next((p for p in prev[5:] if p.get("by") != email), None)
+    return out[:4] + [other] if other else out
 
 
 def diff_text(old, new):
@@ -338,8 +352,8 @@ def need(min_role="editor"):
     return (email, role), None
 
 
-def init(app, neis, today, secret_bytes, default, note_fn):
-    CTX.update(neis=neis, today=today, secret=secret_bytes, default=default, note=note_fn)
+def init(app, neis, today, secret_bytes, default, note_fn, ip_fn=None):
+    CTX.update(neis=neis, today=today, secret=secret_bytes, default=default, note=note_fn, ip=ip_fn)
     from calpage import CAL_PAGE
 
     @app.route("/cal/edit", methods=["GET"])
@@ -349,8 +363,9 @@ def init(app, neis, today, secret_bytes, default, note_fn):
 
     @app.route("/api/cal/login", methods=["POST"])
     def cal_login():
-        ip = request.headers.get("True-Client-IP") or request.remote_addr or ""
+        ip = CTX["ip"]() if CTX.get("ip") else (request.remote_addr or "")   # 보안(12/16): 앱 보안 기록과 같은 IP 읽기(꾸민 머리말 대신)
         if limited("login", ip, 30):
+            note("rate", "학사일정 로그인을 10분에 30번 넘게 시도")
             return jsonify({"ok": False, "why": "busy"}), 429
         d = request.get_json(silent=True) or {}
         tok = str(d.get("idToken") or "")
@@ -410,6 +425,8 @@ def init(app, neis, today, secret_bytes, default, note_fn):
         if bad:
             return bad
         email, _ = who
+        if limited("save", email, 40):
+            return jsonify({"ok": False, "msg": "잠시 뒤에 다시 해 주세요."}), 429
         with CAL_LOCK:
             prev = list(CAL.get("prev") or [])
         if not prev:

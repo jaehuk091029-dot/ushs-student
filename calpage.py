@@ -180,8 +180,9 @@ details summary{cursor:pointer; font-size:14.5px; font-weight:700; color:#4d463f
   <button class="btn dark" id="saveBtn" disabled>저장</button>
 </div></div>
 
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<!-- 보안(12/16): 바깥 스크립트는 지금 내용의 지문(SRI)이 맞을 때만 실행 → 남의 서버(CDN)가 바꿔치기돼도 로그인 표를 훔치지 못함. 판을 올리면 지문도 새로 -->
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js" integrity="sha384-ZaR6mWzmJtrRibZ1Vm7SoHFr8OXjyAuGAXalGDKqbxFT18oi/z+oZLIRFkpeNor1" crossorigin="anonymous"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js" integrity="sha384-I1LYojsZ5RM1cOda44Z2h42Qa6YfsQ1XkXxREnhp4ueYBR/4d1pG1K+NZM537Vsj" crossorigin="anonymous"></script>
 <script>
 // ⟦parse⟧
 // 읽은 글(사진 OCR 결과나 붙여 넣은 글)에서 일정을 골라냄. sy = 학년도(3~12월은 sy년, 1~2월은 sy+1년)
@@ -497,6 +498,7 @@ function calParse(text, sy){
     tessP = new Promise(function(ok, no){
       var s = document.createElement("script");
       s.src = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
+      s.integrity = "sha384-GJqSu7vueQ9qN0E9yLPb3Wtpd7OrgK8KmYzC8T1IysG1bcvxvIO4qtYR/D3A991F"; s.crossOrigin = "anonymous";   // 보안(12/16): 지문(SRI) 확인
       s.onload = function(){ ok(window.Tesseract); }; s.onerror = function(){ tessP = null; no(new Error("load")); };
       document.head.appendChild(s);
     });
