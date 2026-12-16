@@ -69,6 +69,7 @@ except Exception:
     QUIZ_ART = {}
 from mapdata import MAP
 from campus3d import CAMPUS_PAGE
+import caledit
 
 # ======================================================================
 # 설정
@@ -863,8 +864,20 @@ def schedule(utter, intro=""):
         start = datetime(year, mon, 1).date()
         end = (datetime(year + (mon == 12), mon % 12 + 1, 1) - timedelta(days=1)).date()
         title = f"{year}년 {mon}월 학사일정"
-    rows = neis("SchoolSchedule", {"AA_FROM_YMD": start.strftime("%Y%m%d"), "AA_TO_YMD": end.strftime("%Y%m%d")})
     lines, seen = [], set()
+    ti = term_info()
+    if ti and ti["months"][0] <= start.strftime("%Y-%m") <= ti["months"][-1]:
+        # 학기 학사일정표(앱과 같은 것, /cal/edit 에서 고친 것 포함)가 있는 달은 그것을 보여 줌
+        s0, e0 = start.isoformat(), end.isoformat()
+        for x in ti["items"]:
+            if x["s"] <= e0 and x["e"] >= s0:
+                when = short_label(x["s"].replace("-", ""))
+                if x["e"] != x["s"]:
+                    when += "~" + short_label(x["e"].replace("-", ""))
+                lines.append(when + "  " + x["name"] + ("  (휴일)" if x["kind"] == "휴일" else ""))
+        rows = []
+    else:
+        rows = neis("SchoolSchedule", {"AA_FROM_YMD": start.strftime("%Y%m%d"), "AA_TO_YMD": end.strftime("%Y%m%d")})
     for r in sorted(rows, key=lambda r: r.get("AA_YMD", "")):
         name = (r.get("EVENT_NM") or "").strip()
         if not name or "토요휴업일" in name:
@@ -1413,9 +1426,11 @@ def api_meal():
 
 def term_info():
     # 학기 학사일정표(TERM)를 앱이 쓰기 좋은 모양으로 바꿈. 잘못 적힌 줄은 건너뛰고, 학기가 끝났으면 None
+    # /cal/edit 에서 고친 일정이 있으면 그것을 씀 (caledit.py, 12/16)
+    term_title, term_months, term_rows = caledit.current() or (TERM_TITLE, TERM_MONTHS, TERM)
     try:
-        first = datetime.strptime(TERM_MONTHS[0], "%Y-%m").date()
-        last = datetime.strptime(TERM_MONTHS[1], "%Y-%m").date()
+        first = datetime.strptime(term_months[0], "%Y-%m").date()
+        last = datetime.strptime(term_months[1], "%Y-%m").date()
     except Exception as e:
         print("[오류] TERM_MONTHS", repr(e))
         return None
@@ -1427,7 +1442,7 @@ def term_info():
         months.append(f"{y}-{m:02d}")
         y, m = (y + 1, 1) if m == 12 else (y, m + 1)
     items = []
-    for row in TERM:
+    for row in term_rows:
         try:
             when, name = str(row[0]), str(row[1]).strip()
             kind = str(row[2]).strip() if len(row) > 2 else ""
@@ -1442,7 +1457,7 @@ def term_info():
     if not items:
         return None
     items.sort(key=lambda x: (x["s"], x["e"]))
-    return {"title": TERM_TITLE, "today": t.isoformat(), "months": months, "items": items}
+    return {"title": term_title, "today": t.isoformat(), "months": months, "items": items}
 
 
 @app.route("/api/info", methods=["GET"])
@@ -1484,6 +1499,13 @@ def api_info():
         "more": more_links(),
         "connectors": CONNECTORS,
     })
+
+
+# 학사일정 고치기(/cal/edit): 학교 계정 로그인 + 사진에서 읽기 + 표로 고치기. 고친 것은 알림 보관 묶음에 같이 담김 (caledit.py)
+caledit.init(app, neis, today,
+             (hashlib.sha256(("cal:" + NEIS_KEY).encode()).digest() if NEIS_KEY else os.urandom(32)),
+             lambda: (TERM_TITLE, TERM_MONTHS, TERM),
+             lambda kind, text: sec_note(kind, text))
 
 
 @app.route("/api/timetable", methods=["GET"])
@@ -1736,6 +1758,9 @@ def push_state():
         state["gone"] = dict(GONE)
     if TT_USERS:   # 챗봇 시간표: 사용자(해시)별로 고른 학년·반
         state["tt"] = dict(TT_USERS)
+    cal = caledit.state()
+    if cal:        # /cal/edit 에서 고친 학사일정 (고친 적 없으면 넣지 않음)
+        state["cal"] = cal
     return json.dumps(state, sort_keys=True, separators=(",", ":"))
 
 
@@ -1877,6 +1902,7 @@ def merge_blob(text, source=""):
         for k in data.get("sent", []):
             SENT[str(k)] = True
         sec_merge(data.get("sec"))
+        caledit.merge(data.get("cal"))   # 고친 학사일정: 나중에 고친 쪽이 이김
         tt = data.get("tt")
         if isinstance(tt, dict):   # 지금 서버에서 새로 고른 반이 보관된 것보다 앞섬
             for h, v in tt.items():
@@ -2054,7 +2080,7 @@ def handoff():
     while TICK["sending"] and time.time() < end - 16:   # 보내는 중이던 알림은 조금 기다려 마저 보냄
         time.sleep(0.5)
     with PUSH_LOCK:
-        if not SUBS and not QSUBS and not GONE and not SEC_LOG and not TT_USERS:
+        if not SUBS and not QSUBS and not GONE and not SEC_LOG and not TT_USERS and not caledit.has_data():
             return
         st = json.loads(push_state())
         with SEC_LOCK:
@@ -2225,7 +2251,7 @@ def push_blob():
     with PUSH_LOCK:
         state = push_state()
         BACKUP["saved"] = datetime.now(KST).strftime("%m-%d %H:%M:%S")
-        if not SUBS and not SENT and not QSUBS and not GONE and not TT_USERS:
+        if not SUBS and not SENT and not QSUBS and not GONE and not TT_USERS and not caledit.has_data():
             return "", 200, {"Content-Type": "text/plain"}
         h = hashlib.sha256(state.encode()).hexdigest()[:16]
         if LAST_BLOB["hash"] != h:

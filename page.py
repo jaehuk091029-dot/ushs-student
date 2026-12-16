@@ -78,6 +78,8 @@ section{padding:22px 16px 18px; border-bottom:1px solid #d9d9d9}
 .shead h3{font-size:22px; font-weight:800; letter-spacing:-.03em; margin:0}
 .shead h3 i{font-style:normal; color:#e0a04a}
 .shead a{font-size:14.5px; color:#333}
+.shead .shl{display:flex; gap:12px; align-items:baseline}
+.shead .caled{color:#8a8178; font-size:13.5px; text-decoration:underline; text-underline-offset:2px}
 .row{display:flex; gap:12px; align-items:baseline; padding:5px 0 5px 18px; position:relative; font-size:17px}
 .row:before{content:""; position:absolute; left:2px; top:16px; width:5px; height:5px; background:#333}
 .row .body2{flex:1; min-width:0}
@@ -312,7 +314,7 @@ footer a{text-decoration:underline}
   <div class="cols">
     <section id="s-links" hidden><div class="shead"><h3>바로가기</h3><a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec?go=links" target="_blank" rel="noopener">마스터 편집 ⟩</a></div><div id="links"></div><div id="linksx" hidden></div><button class="morebtn" id="linksxb" aria-expanded="false" hidden>더보기</button></section>
     <section id="s-clubs" class="mpage" hidden><div class="shead"><h3>동아리</h3></div><button id="cbtn" class="cbtn">동아리 살펴보기</button><div id="cpanel" hidden><div class="chips" id="ccat"></div><div class="chips sub" id="csub" hidden></div><div id="clubs"></div></div></section>
-    <section id="s-sched"><div class="shead"><h3><i>학사</i>일정</h3><a id="homelink" hidden target="_blank" rel="noopener">학교 홈페이지 ⟩</a></div><div id="sched"><div class="muted">불러오는 중…</div></div></section>
+    <section id="s-sched"><div class="shead"><h3><i>학사</i>일정</h3><span class="shl"><a href="/cal/edit" class="caled">고치기</a><a id="homelink" hidden target="_blank" rel="noopener">학교 홈페이지 ⟩</a></span></div><div id="sched"><div class="muted">불러오는 중…</div></div></section>
     <section id="s-news" class="mpage" hidden><div class="shead"><h3><i>학교</i> 기사</h3><a href="https://news.google.com/search?q=%EC%9A%B8%EC%82%B0%EA%B3%BC%ED%95%99%EA%B3%A0&hl=ko&gl=KR&ceid=KR:ko" target="_blank" rel="noopener">더보기 ⟩</a></div><div id="news"></div></section>
     <section id="s-events" hidden><div class="shead"><h3>행사</h3></div><div id="events"></div></section>
     <section id="s-promo" hidden><div class="shead"><h3>소식</h3></div><div id="promo"></div></section>
