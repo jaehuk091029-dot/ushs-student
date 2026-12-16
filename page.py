@@ -175,6 +175,16 @@ a.row:hover .t, .links a:hover{text-decoration:underline}
 .ftabs .zm + .zm{margin-left:0}
 .ftabs button:disabled{opacity:.4}
 .mnote{font-size:13.5px; color:#555; margin:0; padding:8px 10px; border-top:1px solid #d9d9d9}
+#mapbox g.pic{cursor:pointer}
+#mapbox g.pic:hover > rect:first-child, #mapbox g.pic:focus > rect:first-child{fill:#0a7458; fill-opacity:.08}
+#mapbox g.pic:focus{outline:none}
+.picbg{position:fixed; inset:0; z-index:60; background:rgba(20,18,16,.6); display:flex; align-items:center; justify-content:center; padding:16px}
+.picbox{background:#fff; width:100%; max-width:560px; max-height:88vh; overflow:auto; padding:14px 14px 16px; border-top:4px solid #6a5f53}
+.pichead{display:flex; justify-content:space-between; align-items:center; gap:10px}
+.pichead b{font-size:18px}
+.picx{background:#fff; color:#333; border:1px solid #4a4138; padding:4px 12px; font-size:14px; font-weight:700}
+.picd{margin:4px 0 10px; font-size:14.5px; color:#555}
+.picbox img{display:block; width:100%; height:auto; margin-top:8px; background:#eee}
 #mapbox svg{display:block; width:100%; height:auto}
 #mapbox text{font-family:inherit; font-weight:700; fill:#222; text-anchor:middle}
 #mapbox text.hit{fill:#d6007f}
@@ -651,7 +661,23 @@ footer a{text-decoration:underline}
   var NS = "http://www.w3.org/2000/svg", MAP = [], INFO = {}, NEWS = [], OPENG = {}, floorNow = 0, hitRoom = -1;
   function sv(tag, at){ var e = document.createElementNS(NS, tag); for (var k in at) e.setAttribute(k, at[k]); return e; }
   function norm(s){ return (s || "").toLowerCase().replace(/\s+/g, ""); }
-  var ZOOMS = [1, 1.5, 2, 3, 4, 5], zoomAt = 0, FILL = {r: "#fff", s: "#fff", m: "#fff", f: "#fff", e: "#fff", h: "#ddd8d1", o: "#ece9e5", x: "#ece9e5", g: "#edf3e4", d: "none"};
+  var ZOOMS = [1, 1.5, 2, 3, 4, 5], zoomAt = 0, FILL = {r: "#fff", s: "#fff", m: "#fff", f: "#fff", e: "#fff", h: "#ddd8d1", o: "#ece9e5", x: "#ece9e5", g: "#edf3e4", d: "none", p: "#fff4e0"};
+  // 지도에서 누르면 사진이 뜨는 곳 (방 이름 → 제목·설명·사진). 사진 파일은 서버 mapimg/ 에 있음
+  var MAP_PICS = {
+    "유전실험실": {t: "유전실험실 (D202)", d: "우파루파와 해파리가 살고 있어요.", p: ["axolotl2", "axolotl1", "jellyfish"]},
+    "고양이집": {t: "고양이집", d: "창의동 쪽 고양이들이 지내는 곳이에요.", p: ["cats"]}
+  };
+  function showPics(name){
+    var info = MAP_PICS[name]; if (!info) return;
+    var bg = el("div", "picbg"), box = el("div", "picbox"), head = el("div", "pichead"), x = el("button", "picx", "닫기");
+    bg.setAttribute("role", "dialog"); bg.setAttribute("aria-modal", "true"); bg.setAttribute("aria-label", info.t);
+    head.appendChild(el("b", "", info.t)); head.appendChild(x); box.appendChild(head);
+    if (info.d) box.appendChild(el("p", "picd", info.d));
+    info.p.forEach(function(n){ var im = el("img"); im.src = "/map/pic/" + n + ".jpg"; im.alt = info.t + " 사진"; im.loading = "lazy"; box.appendChild(im); });
+    bg.appendChild(box); document.body.appendChild(bg);
+    var close = function(){ bg.remove(); document.removeEventListener("keydown", esc); }, esc = function(e){ if (e.key === "Escape") close(); };
+    x.onclick = close; bg.onclick = function(e){ if (e.target === bg) close(); }; document.addEventListener("keydown", esc); x.focus();
+  }
   // ----- 지도 안에서 찾기 (12/16) -----
   // 지도를 띄운 채로 글자를 넣으면 모든 층에서 맞는 방을 찾아: 층 단추에 개수, 지금 층 지도에는 분홍 칸으로 칠하고 나머지 글자는 흐리게.
   // 화장실·계단·승강기는 이름이 없는 그림이라 종류(r 의 다섯째 칸 m·f·s·e)로 찾음. 결과를 누르면 그 층으로 가서 그 방을 크게 보여 줌.
@@ -738,6 +764,7 @@ footer a{text-decoration:underline}
     });
     (f.r || []).forEach(function(r){
       var x = r[0], y = r[1], w = r[2], h = r[3], k = r[4], at = {x: x, y: y, width: w, height: h, fill: FILL[k] || "#fff", stroke: line, "stroke-width": 1.2};
+      if (k === "p"){ at.rx = Math.min(w, h) / 2; at.stroke = "#c0782a"; at["stroke-width"] = 1.6; }
       if (k === "g" || k === "d"){ at["stroke-dasharray"] = "4 3"; at.stroke = "#9a9187"; }
       s.appendChild(sv("rect", at));
       var cx = x + w / 2, cy = y + h / 2, u = Math.min(w, h);
@@ -770,6 +797,21 @@ footer a{text-decoration:underline}
       if (num){ var np = sv("tspan", {x: t[0], dy: lh / 2 + nh / 2 + (nfs - fs) * 0.36, "font-size": nfs, "class": "no"}); np.textContent = num; tx.appendChild(np); }
       s.appendChild(tx);
     });
+    f.t.forEach(function(t){   // 사진이 있는 방: 방 칸 전체를 누르면 사진, 오른쪽 위에 작은 사진 표시
+      if (!MAP_PICS[t[4]]) return;
+      var ri = inRect(f, t[0], t[1]), r = ri >= 0 ? f.r[ri] : [t[0] - 30, t[1] - 18, 60, 36];
+      var g = sv("g", {"class": "pic", role: "button", tabindex: "0", "aria-label": t[4] + " 사진 보기"});
+      g.appendChild(sv("rect", {x: r[0], y: r[1], width: r[2], height: r[3], fill: "transparent"}));
+      if (r[4] !== "p"){   // 고양이집처럼 둥근 표시는 그 자체가 표시라 작은 사진 그림을 붙이지 않음
+      var bx = r[0] + r[2] - 2, by = r[1] + 2, bw = 19, bh = 14;
+      g.appendChild(sv("rect", {x: bx - bw, y: by, width: bw, height: bh, rx: 3, fill: "#0a7458"}));
+      g.appendChild(sv("rect", {x: bx - bw + 4, y: by + 3.5, width: bw - 8, height: bh - 6.5, rx: 1.5, fill: "none", stroke: "#fff", "stroke-width": 1.3}));
+      g.appendChild(sv("circle", {cx: bx - bw / 2, cy: by + bh / 2 + 0.3, r: 2.2, fill: "none", stroke: "#fff", "stroke-width": 1.2}));
+      }
+      g.addEventListener("click", function(e){ e.stopPropagation(); showPics(t[4]); });
+      g.addEventListener("keydown", function(e){ if (e.key === "Enter" || e.key === " "){ e.preventDefault(); showPics(t[4]); } });
+      s.appendChild(g);
+    });
     box.appendChild(s);
     if (f.note) box.appendChild(el("p", "mnote", f.note));
     if (hit && !keep){ box.scrollLeft = hit[0] / f.w * box.scrollWidth - box.clientWidth / 2; box.scrollTop = hit[1] / f.h * s.getBoundingClientRect().height - box.clientHeight / 2; }
@@ -791,7 +833,7 @@ footer a{text-decoration:underline}
   }
   function loadMap(){
     // 지도는 거의 안 바뀜: 서버가 정한 한 시간 보관을 그대로 씀 (최적화 12/7. 예전엔 cache:no-store 로 매번 받았음)
-    return fetch("/api/map?v=2").then(function(r){ return r.json(); }).then(function(d){ MAP = d || []; $("s-map").hidden = !MAP.length; drawMap(); roomHash(); }).catch(function(){ $("s-map").hidden = true; });
+    return fetch("/api/map?v=3").then(function(r){ return r.json(); }).then(function(d){ MAP = d || []; $("s-map").hidden = !MAP.length; drawMap(); roomHash(); }).catch(function(){ $("s-map").hidden = true; });
   }
   // 3D 학교(/3d)에서 교실을 누르면 /#room=층번호.글자번호 로 옴 → 그 층을 열고 그 방에 표시
   function roomHash(){

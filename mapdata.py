@@ -5,6 +5,7 @@
 # 한 줄이 그림 하나:  "종류 x1 y1 x2 y2 이름"
 #   c 복도   r 방   h 홀·로비   o 옥상   x 뚫린 곳(OPEN)   g 화단·바깥   d 점선 테두리(지붕)   l 글자만
 #   s 계단(긴 쪽으로 오르내림)   m 남자화장실   f 여자화장실   e 승강기   O 원 (가운데x 가운데y 반지름 종류 이름)
+#   p 사진 표시(고양이집 같은 작은 자리, 눌러서 사진 보기). 자리 맞추기(snap)에서 빠짐
 #   w 벽 선 (x1 y1 x2 y2, 가로나 세로 한 줄). 복도끼리 겹쳐 선이 안 보이는 곳이나 점선 화단 쪽에 실제 벽을 그을 때 씀
 #   j 실험동 연결통로가 붙는 자리 (탐구동 왼쪽 위 모서리. 그리지는 않음)
 #     x1 = 탐구동 서쪽 벽, x2 = 연결통로가 탐구동 복도 위로 들어오는 끝, y1·y2 = 탐구동 위쪽 복도의 북쪽·남쪽 벽.
@@ -91,6 +92,7 @@ d 1453 343 1604 427
 r 1485 343 1572 390 방풍현관
 g 455 597 1026 715 화단
 s 1026 597 1126 715
+p 925 12 1030 58 고양이집
 w 1035 100 1053 100
 w 1035 100 1035 170
 w 455 548 455 715
@@ -465,7 +467,7 @@ def _parse(text):
         else:
             shapes.append((p[0], float(p[1]), float(p[2]), float(p[3]), float(p[4]), p[5] if len(p) > 5 else ""))
     for i0, i1 in ((1, 3), (2, 4)):   # 거의 같은 자리에 있는 선은 한 줄로 맞춰서 방·복도·계단이 틈 없이 붙게 함
-        vals, snap, grp = sorted({s[i] for s in shapes if s[0] != "O" for i in (i0, i1)}), {}, []
+        vals, snap, grp = sorted({s[i] for s in shapes if s[0] not in ("O", "p") for i in (i0, i1)}), {}, []
         for v in vals + [None]:
             if grp and (v is None or v - grp[0] > 7):
                 for g in grp:
@@ -473,7 +475,7 @@ def _parse(text):
                 grp = []
             if v is not None:
                 grp.append(v)
-        shapes = [s if s[0] == "O" else s[:i0] + (snap[s[i0]],) + s[i0 + 1:i1] + (snap[s[i1]],) + s[i1 + 1:] for s in shapes]
+        shapes = [s if s[0] in ("O", "p") else s[:i0] + (snap[s[i0]],) + s[i0 + 1:i1] + (snap[s[i1]],) + s[i1 + 1:] for s in shapes]
     return shapes
 
 

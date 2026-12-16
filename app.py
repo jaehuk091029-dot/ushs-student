@@ -2780,6 +2780,21 @@ def api_map():
     return jsonify(MAP), 200, {"Cache-Control": "public, max-age=3600"}
 
 
+# 지도에서 누르면 뜨는 사진 (12/16 사용자: 유전실험실의 우파루파·해파리, 고양이집). 사진은 mapimg/ 에 1000px JPEG 로 줄여 둠.
+# 어떤 방에 어떤 사진이 뜨는지는 page.py 의 MAP_PICS 에 적음. 이름은 정해 둔 것만 줌(경로 바꿔치기 막기)
+MAP_PIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mapimg")
+MAP_PIC_NAMES = {f[:-4] for f in os.listdir(MAP_PIC_DIR) if f.endswith(".jpg")} if os.path.isdir(MAP_PIC_DIR) else set()
+
+
+@app.route("/map/pic/<name>.jpg", methods=["GET"])
+def map_pic(name):
+    if name not in MAP_PIC_NAMES:
+        return "", 404
+    with open(os.path.join(MAP_PIC_DIR, name + ".jpg"), "rb") as f:
+        data = f.read()
+    return data, 200, {"Content-Type": "image/jpeg", "Cache-Control": "public, max-age=86400"}
+
+
 # 3D 학교(/3d): 화면은 campus3d.py, three.js 는 vendor/ 에 둔 묶음을 이 서버가 직접 줌(다른 사이트(CDN)에 기대지 않음).
 # 한 번 읽어 gzip 으로 줄여 두고(600KB → 150KB), 브라우저가 받을 수 있으면 줄인 것을 줌. 주소에 ?v= 가 붙어 있어 오래 보관해도 됨
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "vendor", "three-campus.min.js"), "rb") as _f:
