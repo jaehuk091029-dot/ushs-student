@@ -170,6 +170,27 @@ a.row:hover .t, .links a:hover{text-decoration:underline}
 .conn .how:before{content:""; position:absolute; left:2px; top:10px; width:5px; height:5px; background:#333}
 .conn .ex{font-size:14px; color:#555; margin:8px 0 0}
 .conn .note{font-size:14px; color:#b3261e; margin:8px 0 0}
+.tthead{display:flex; justify-content:space-between; align-items:center; gap:8px; margin:2px 0 8px; flex-wrap:wrap}
+.tthead b{font-size:16.5px}
+.tthead .wk{display:flex; gap:4px}
+.tthead .wk button{background:#fff; color:#333; border:1px solid #4a4138; padding:4px 10px; font-size:14px; font-weight:700}
+.tthead .wk button:disabled{opacity:.4; cursor:default}
+.shead .lnk{background:none; border:0; padding:0; font-size:14.5px; color:#333; text-decoration:underline}
+.ttg{display:grid; grid-template-columns:30px repeat(5, minmax(0, 1fr)); border-top:1px solid #8a8076; border-left:1px solid #d9d9d9}
+.ttg > div{border-right:1px solid #d9d9d9; border-bottom:1px solid #d9d9d9; min-width:0; padding:5px 2px; font-size:12.5px; line-height:1.3; text-align:center; overflow-wrap:break-word; display:flex; align-items:center; justify-content:center}
+.ttg .wd{background:#6a5f53; color:#fff; font-weight:700; flex-direction:column; padding:3px 0}
+.ttg .wd small{font-size:11.5px; font-weight:400; color:#e6dfd6}
+.ttg .wd.now{background:#2b2520}
+.ttg .wd.now small{color:#fff}
+.ttg .pn{background:#f3f1ee; font-weight:700; color:#6a5f53; font-variant-numeric:tabular-nums}
+.ttg .c{min-height:44px; background:#fff}
+.ttg .c.now{background:#fbf0e1}
+.ttg .c.x{color:#bbb}
+.ttg .c.off{color:#999; background:#f8f7f5; font-size:12px}
+.ttnote{font-size:12.5px; color:#777; margin:6px 0 0}
+#ttpick .cap{font-size:14.5px; color:#444; margin:0 0 2px}
+#ttpick .chips{margin:6px 0 10px}
+@media (min-width: 900px){ .ttg > div{font-size:14.5px; padding:7px 6px} .ttg{grid-template-columns:44px repeat(5, minmax(0, 1fr))} .ttg .c{min-height:48px} }
 footer{padding:18px 16px 0; font-size:12.5px; color:#777; line-height:1.7}
 footer a{text-decoration:underline}
 
@@ -192,7 +213,7 @@ footer a{text-decoration:underline}
 <body>
 <div class="top"><div class="wrap"><img src="/icon.png?v=2" alt=""><span class="nm"><b>__SCHOOL__</b><small>ULSAN SCIENCE HIGH SCHOOL</small></span></div></div>
 <div class="bar"><div class="wrap">
-  <nav><a href="#meal">급식</a><a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec" target="_blank" rel="noopener">게시판</a><a href="https://pf.kakao.com/_VGtxeX/chat" target="_blank" rel="noopener">챗봇</a><a href="#s-clubs" id="navclub">동아리</a><a href="#s-links">바로가기</a><a href="#s-sched">일정</a><a href="#s-news">기사</a><a href="#s-map">지도</a><a href="#s-conn">AI</a><a href="#s-more">링크</a></nav>
+  <nav><a href="#meal">급식</a><a href="#s-tt">시간표</a><a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec" target="_blank" rel="noopener">게시판</a><a href="https://pf.kakao.com/_VGtxeX/chat" target="_blank" rel="noopener">챗봇</a><a href="#s-clubs" id="navclub">동아리</a><a href="#s-links">바로가기</a><a href="#s-sched">일정</a><a href="#s-news">기사</a><a href="#s-map">지도</a><a href="#s-conn">AI</a><a href="#s-more">링크</a></nav>
   <span id="clock"></span>
 </div></div>
 
@@ -214,6 +235,10 @@ footer a{text-decoration:underline}
 </div></div>
 
 <div class="wrap body">
+  <section id="s-tt" class="wide"><div class="shead"><h3><i>우리 반</i> 시간표</h3><button class="lnk" id="ttchg" hidden>반 바꾸기</button></div>
+    <div id="ttpick" hidden><p class="cap">학년과 반을 고르면 이 기기에 기억해 두고 다음부터 바로 보여 줘요.</p><div class="chips" id="ttg" role="group" aria-label="학년"></div><div class="chips" id="ttc" role="group" aria-label="반" hidden></div></div>
+    <div id="ttbox"></div>
+  </section>
   <div class="cols">
     <section id="s-links" hidden><div class="shead"><h3>바로가기</h3><a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec?go=links" target="_blank" rel="noopener">마스터 편집 ⟩</a></div><div id="links"></div></section>
     <section id="s-clubs" hidden><div class="shead"><h3>동아리</h3></div><button id="cbtn" class="cbtn">동아리 살펴보기</button><div id="cpanel" hidden><div class="chips" id="ccat"></div><div class="chips sub" id="csub" hidden></div><div id="clubs"></div></div></section>
@@ -236,7 +261,7 @@ footer a{text-decoration:underline}
   </section>
   <section id="s-conn" class="wide" hidden><div class="shead"><h3><i>AI</i> 커넥터</h3></div><div id="conn"></div></section>
   <section id="s-more" class="wide" hidden><div class="shead"><h3>링크 모음</h3></div><div id="more"></div></section>
-  <footer>학생들이 편하게 쓰도록 만든 안내 페이지이며, 학교 공식 홈페이지가 아닙니다.<br>급식: 나이스 교육정보 개방 포털 · 학사일정: 학교 학사일정표, 나이스 · 기사: 구글 뉴스</footer>
+  <footer>학생들이 편하게 쓰도록 만든 안내 페이지이며, 학교 공식 홈페이지가 아닙니다.<br>급식·시간표: 나이스 교육정보 개방 포털 · 학사일정: 학교 학사일정표, 나이스 · 기사: 구글 뉴스</footer>
 </div>
 
 <script>
@@ -997,15 +1022,68 @@ footer a{text-decoration:underline}
   $("q").addEventListener("input", showHits);
   $("q").addEventListener("focus", showHits);
 
+  // ----- 우리 반 시간표 (나이스) -----
+  var TT = {g:0, c:0, mon:"", classes:null, pickG:0};
+  function ttSaved(){ try { var v = (localStorage.getItem("ushs-tt") || "").split("-"); return [+v[0] || 0, +v[1] || 0]; } catch (e) { return [0, 0]; } }
+  function ttSave(g, c){ try { localStorage.setItem("ushs-tt", g + "-" + c); } catch (e) {} }
+  function ttPick(){
+    $("ttpick").hidden = false; $("ttchg").hidden = true;
+    var gb = $("ttg"), cb = $("ttc"), cl = TT.classes || {"1":4, "2":4, "3":4};
+    gb.textContent = "";
+    Object.keys(cl).forEach(function(g){ chip(gb, g + "학년", +g === TT.pickG, function(){ TT.pickG = +g; ttPick(); }); });
+    cb.textContent = ""; cb.hidden = !TT.pickG;
+    if (TT.pickG) for (var k = 1; k <= (cl[TT.pickG] || 4); k++) (function(k){ chip(cb, k + "반", TT.pickG === TT.g && k === TT.c, function(){ TT.g = TT.pickG; TT.c = k; ttSave(TT.g, TT.c); $("ttpick").hidden = true; loadTT(""); }); })(k);
+  }
+  function drawTT(d){
+    var box = $("ttbox"); box.textContent = "";
+    $("ttchg").hidden = false;
+    var h = el("div", "tthead");
+    h.appendChild(el("b", "", d.g + "학년 " + d.c + "반 · " + d.range));
+    var wk = el("div", "wk"), pv = el("button", "", "◀"), now = el("button", "", "이번 주"), nx = el("button", "", "▶");
+    pv.setAttribute("aria-label", "지난 주"); nx.setAttribute("aria-label", "다음 주");
+    pv.onclick = function(){ loadTT(d.prev); }; nx.onclick = function(){ loadTT(d.next); }; now.onclick = function(){ loadTT(""); };
+    now.disabled = !TT.manual;
+    wk.appendChild(pv); wk.appendChild(now); wk.appendChild(nx); h.appendChild(wk); box.appendChild(h);
+    if (d.error){ box.appendChild(el("div", "muted", "시간표를 불러오지 못했어요. 잠시 뒤 다시 열어 주세요.")); return; }
+    var days = d.days || [], n = 0;
+    days.forEach(function(x){ n = Math.max(n, x.p.length); });
+    if (!n){ box.appendChild(el("div", "muted", "이 주의 시간표가 나이스에 없어요. 방학·휴업일이거나 아직 올라오지 않았을 수 있어요.")); return; }
+    var g = el("div", "ttg");
+    g.appendChild(el("div", "pn", ""));
+    days.forEach(function(x){ var w = el("div", "wd" + (x.date === d.today ? " now" : ""), x.wd); w.appendChild(el("small", "", x.md)); g.appendChild(w); });
+    for (var i = 0; i < n; i++){
+      g.appendChild(el("div", "pn", String(i + 1)));
+      days.forEach(function(x){
+        var t = x.p[i], cls = "c" + (x.date === d.today ? " now" : "");
+        if (!x.p.length) g.appendChild(el("div", cls + " off", i ? "" : "수업 없음"));
+        else g.appendChild(el("div", cls + (t ? "" : " x"), t || "-"));
+      });
+    }
+    box.appendChild(g);
+    box.appendChild(el("p", "ttnote", "나이스에 올라온 시간표예요. 바뀐 수업은 반영이 늦을 수 있어요."));
+  }
+  function loadTT(mon){
+    TT.manual = !!mon;
+    if (!TT.g){ return getJSON("/api/timetable").then(function(d){ TT.classes = d.classes; ttPick(); }).catch(function(){ ttPick(); }); }
+    $("ttbox").textContent = ""; $("ttbox").appendChild(el("div", "muted", "불러오는 중…"));
+    return getJSON("/api/timetable?g=" + TT.g + "&c=" + TT.c + (mon ? "&d=" + mon : "")).then(function(d){
+      TT.classes = d.classes;
+      if (!d.g){ TT.g = TT.c = 0; ttPick(); $("ttbox").textContent = ""; return; }
+      drawTT(d);
+    }).catch(function(){ drawTT({g:TT.g, c:TT.c, range:"", error:true}); });
+  }
+  $("ttchg").onclick = function(){ TT.pickG = TT.g; ttPick(); $("ttpick").scrollIntoView({block:"nearest"}); };
+  (function(){ var s = ttSaved(); TT.g = s[0]; TT.c = s[1]; })();
+
   function clock(){
     var n = new Date();
     $("clock").textContent = (n.getMonth() + 1) + "월 " + n.getDate() + "일 " + "일월화수목금토"[n.getDay()] + "요일";
   }
 
-  clock(); loadMeal(""); loadInfo(); loadNews(); loadMap(); initPush();
+  clock(); loadMeal(""); loadTT(""); loadInfo(); loadNews(); loadMap(); initPush();
   // 앱을 다시 열면(다른 앱 갔다 오면) 지금 시간에 맞는 급식으로 새로 고침
   document.addEventListener("visibilitychange", function(){
-    if (!document.hidden){ clock(); if (!state.manual) loadMeal(""); loadInfo(); }
+    if (!document.hidden){ clock(); if (!state.manual) loadMeal(""); if (!TT.manual && TT.g) loadTT(""); loadInfo(); }
   });
 })();
 </script>

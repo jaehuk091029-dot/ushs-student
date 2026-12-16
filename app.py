@@ -617,7 +617,7 @@ def live_links():
 
 
 def main_quick():
-    labels = ["오늘 급식", "내일 급식", "급식 알림", "학사일정", "학교 기사", "동아리"]
+    labels = ["오늘 급식", "내일 급식", "시간표", "급식 알림", "학사일정", "학교 기사", "동아리"]
     if any(not is_sample(e.get("title", "")) for e in EVENTS):
         labels.append("행사")
     if any(not is_sample(p.get("title", "")) for p in PROMO):
@@ -649,6 +649,7 @@ BLOCKS = {
     "처음으로": "home",
     "급식": "meal",
     "학사일정": "schedule",
+    "시간표": "timetable",
     "행사": "events",
     "동아리": "clubs",
     "홍보": "promo",
@@ -670,6 +671,8 @@ BLOCKS = {
 def by_words(utter):
     u = squash(utter)
     low = u.lower()
+    if re.search(r"시간표|\d교시|수업|([1-9]학년\d{1,2}반)", u):
+        return "timetable"
     if ("동아리" in u and "게시판" not in u) or any(low in club_keys(c) for c in CLUBS):
         return "clubs"
     for l in live_links():
@@ -711,8 +714,10 @@ def by_words(utter):
     return ""
 
 
-def handle(utter, block=""):
+def handle(utter, block="", user=""):
     what = by_words(utter) or BLOCKS.get((block or "").strip(), "")
+    if what == "timetable":
+        return timetable(utter, user)
     if what.startswith("link:"):
         for l in live_links():
             if l["title"] == what[5:]:
@@ -874,6 +879,153 @@ def schedule(utter, intro=""):
     if not lines:
         return reply([simple_text(pre + "📅 " + title + "\n\n등록된 일정이 없어요.")], q)
     return reply(split_text(pre + "📅 " + title + "\n\n" + "\n".join(lines)), q)
+
+
+# ---------- 시간표 (12/16) ----------
+# 나이스 교육정보 개방 포털의 고등학교 시간표(hisTimetable)를 학년·반·주(월~금)별로 가져옴. 급식과 같은 인증키·학교코드를 씀.
+# 챗봇에서는 카카오 사용자마다 마지막으로 물은 학년·반을 기억해 두고(사용자 번호는 해시로만), 다음부터 "시간표"만 말해도 그 반을 보여 줌.
+# 기억은 급식 알림 구독과 같은 암호화 보관 묶음(push-data)에 함께 담겨 서버가 다시 켜져도 남음.
+
+TT_GRADES = 3                 # 학년 수
+TT_CLASSES_DEFAULT = 4        # 나이스에서 반 수를 못 가져올 때 쓰는 학년별 반 수
+TT_USERS = {}                 # 카카오 사용자 해시 -> "학년-반"
+TT_USERS_MAX = 5000
+TT_PAT = re.compile(r"^[1-9]-\d{1,2}$")
+
+
+def tt_user_key(uid):
+    return hashlib.sha256(("tt:" + str(uid)).encode()).hexdigest()[:20] if uid else ""
+
+
+def school_year(d=None):
+    d = d or today()
+    return d.year if d.month >= 3 else d.year - 1
+
+
+def tt_classes():
+    # 학년별 반 수 {1: 4, 2: 4, 3: 4}. 나이스 학급정보(classInfo)에서 읽고, 안 되면 기본값
+    out = {}
+    try:
+        for r in neis("classInfo", {"AY": str(school_year()), "pSize": 100}):
+            try:
+                g, c = int(r.get("GRADE")), int(r.get("CLASS_NM"))
+            except (TypeError, ValueError):
+                continue
+            if 1 <= g <= TT_GRADES and 1 <= c <= 20:
+                out[g] = max(out.get(g, 0), c)
+    except Exception as e:
+        if not getattr(NEIS_CACHE_ONLY, "on", False):
+            print("[오류] 학급정보", repr(e))
+    return {g: out.get(g) or TT_CLASSES_DEFAULT for g in range(1, TT_GRADES + 1)}
+
+
+def tt_subject(s):
+    s = re.sub(r"\s+", " ", str(s or "")).strip()
+    return s.lstrip("-* ").strip()
+
+
+def tt_week(grade, cls, day):
+    """day 가 든 주(월~금)의 시간표: [{"date": date, "periods": {교시: 과목}}] (5일). 나이스 오류면 예외"""
+    mon = day - timedelta(days=day.weekday())
+    fri = mon + timedelta(days=4)
+    rows = neis("hisTimetable", {"GRADE": str(grade), "CLASS_NM": str(cls), "pSize": 400,
+                                 "TI_FROM_YMD": mon.strftime("%Y%m%d"), "TI_TO_YMD": fri.strftime("%Y%m%d")})
+    days = {(mon + timedelta(days=i)).strftime("%Y%m%d"): {} for i in range(5)}
+    for r in rows:
+        ymd, subj = str(r.get("ALL_TI_YMD", ""))[:8], tt_subject(r.get("ITRT_CNTNT"))
+        try:
+            p = int(r.get("PERIO"))
+        except (TypeError, ValueError):
+            continue
+        if ymd not in days or not subj or not 1 <= p <= 12:
+            continue
+        cur = days[ymd].get(p)
+        if not cur:
+            days[ymd][p] = subj
+        elif subj not in cur.split(" / "):   # 같은 교시에 과목이 여럿(선택 과목)이면 함께 적음
+            days[ymd][p] = cur + " / " + subj
+    return [{"date": datetime.strptime(k, "%Y%m%d").date(), "periods": v} for k, v in sorted(days.items())]
+
+
+def tt_valid(g, c, classes=None):
+    classes = classes or tt_classes()
+    return 1 <= g <= TT_GRADES and 1 <= c <= classes.get(g, TT_CLASSES_DEFAULT)
+
+
+def tt_parse(u):
+    """말에서 (학년, 반) 찾기. 없는 쪽은 0"""
+    m = re.search(r"([1-9])학년(\d{1,2})반", u) or re.search(r"(?<![\d/.])([1-9])-(\d{1,2})(?![\d/.])", u)
+    if m:
+        return int(m.group(1)), int(m.group(2))
+    g = re.search(r"([1-9])학년", u)
+    c = re.search(r"(?<!\d)(\d{1,2})반", u)
+    return (int(g.group(1)) if g else 0), (int(c.group(1)) if c else 0)
+
+
+def tt_day_text(d):
+    ps = d["periods"]
+    if not ps:
+        return "수업 정보 없음"
+    last = max(ps)
+    return "\n".join(f"{p}교시  {ps.get(p) or '-'}" for p in range(1, last + 1))
+
+
+def timetable(utter, user=""):
+    u = squash(utter)
+    key = tt_user_key(user)
+    classes = tt_classes()
+    g, c = tt_parse(u)
+    saved = TT_USERS.get(key, "") if key else ""
+    sg, sc = (int(x) for x in saved.split("-")) if TT_PAT.match(saved) else (0, 0)
+    change = bool(re.search(r"반바꾸|반변경|다른반", u))
+    if not change:
+        if not g and c and sg:
+            g = sg
+        if not g and not c and sg:
+            g, c = sg, sc
+    if not g or g > TT_GRADES:
+        q = [quick(f"{n}학년", f"{n}학년 시간표") for n in range(1, TT_GRADES + 1)] + [quick("처음으로")]
+        return reply([simple_text("몇 학년 몇 반 시간표를 볼까요?\n'1학년 2반 시간표'처럼 말해도 돼요. 한 번 고르면 다음부터는 '시간표'만 말해도 그 반을 보여 드려요.")], q)
+    if not c or not tt_valid(g, c, classes):
+        n = classes.get(g, TT_CLASSES_DEFAULT)
+        q = [quick(f"{g}학년 {k}반", f"{g}학년 {k}반 시간표") for k in range(1, n + 1)][:9] + [quick("처음으로")]
+        return reply([simple_text(f"{g}학년 몇 반인가요?")], q)
+    if key and saved != f"{g}-{c}":
+        if len(TT_USERS) >= TT_USERS_MAX and key not in TT_USERS:
+            TT_USERS.pop(next(iter(TT_USERS)))
+        TT_USERS[key] = f"{g}-{c}"
+    who = f"{g}학년 {c}반"
+    t = today()
+    week = re.search(r"이번주|다음주|담주|지난주|저번주|주간|일주일", u) and not re.search(r"[월화수목금토일]요일", u)
+    if week:
+        base = t + timedelta(days=7 if re.search(r"다음주|담주", u) else (-7 if re.search(r"지난주|저번주", u) else 0))
+        if not re.search(r"다음주|담주|지난주|저번주", u) and t.weekday() >= 5:
+            base = t + timedelta(days=7 - t.weekday())   # 주말에 "이번 주"는 다가오는 주
+        days = tt_week(g, c, base)
+        mon, fri = days[0]["date"], days[-1]["date"]
+        head = f"{who} 시간표\n{mon.month}월 {mon.day}일 ~ {fri.month}월 {fri.day}일"
+        if not any(d["periods"] for d in days):
+            text = head + "\n\n이 주의 시간표가 나이스에 아직 없어요. 방학이거나 아직 올라오지 않았을 수 있어요."
+        else:
+            text = head + "\n\n" + "\n\n".join(f"[{md_label(d['date'])}]\n" + tt_day_text(d) for d in days)
+        q = [quick("◀ 지난 주", f"{who} 지난주 시간표"), quick("다음 주 ▶", f"{who} 다음주 시간표"),
+             quick("오늘 시간표", f"{who} 오늘 시간표"), quick("반 바꾸기", "시간표 반 바꾸기"), quick("처음으로")]
+        return reply(split_text(text), q)
+    day, label = parse_day(utter, rollover=True)
+    if label in ("오늘", "내일") and day.weekday() >= 5 and not re.search(r"오늘|내일", u):
+        day, label = day + timedelta(days=7 - day.weekday()), "다음 월요일"   # 주말에 그냥 "시간표"면 다가오는 월요일
+    head = f"{who} · " + (label + " · " if label else "") + md_label(day)
+    prev = day - timedelta(days=3 if day.weekday() == 0 else 1)
+    nxt = day + timedelta(days=3 if day.weekday() == 4 else 1)
+    q = [quick(f"◀ {prev.month}/{prev.day}", f"{who} {prev.month}/{prev.day} 시간표"),
+         quick(f"{nxt.month}/{nxt.day} ▶", f"{who} {nxt.month}/{nxt.day} 시간표"),
+         quick("이번 주", f"{who} 이번주 시간표"), quick("반 바꾸기", "시간표 반 바꾸기"), quick("처음으로")]
+    if day.weekday() >= 5:
+        return reply([simple_text(head + "\n\n주말이라 수업이 없어요.")], q)
+    d = [x for x in tt_week(g, c, day) if x["date"] == day][0]
+    if not d["periods"]:
+        return reply([simple_text(head + "\n\n시간표가 없어요. 휴업일·방학이거나 아직 나이스에 올라오지 않았을 수 있어요.")], q)
+    return reply([simple_text(head + "\n\n" + tt_day_text(d))], q)
 
 
 # ---------- 행사 ----------
@@ -1149,7 +1301,7 @@ def home(unknown):
         outs.append(simple_text("무슨 말인지 잘 모르겠어요 😅 아래 버튼을 눌러 보세요."))
     outs.append({"textCard": card(
         SCHOOL_NAME + " 챗봇",
-        "급식, 급식 알림, 학사일정, 학교 기사, 동아리, 각종 신청 링크를 안내해요.\n'내일 점심', '금요일 급식', '12월 일정'처럼 물어봐도 돼요.",
+        "급식, 시간표, 급식 알림, 학사일정, 학교 기사, 동아리, 각종 신청 링크를 안내해요.\n'내일 점심', '1학년 2반 시간표', '12월 일정'처럼 물어봐도 돼요.",
         [link_button("앱 열기", APP_URL)],
     )})
     return reply(outs)
@@ -1332,6 +1484,47 @@ def api_info():
         "more": more_links(),
         "connectors": CONNECTORS,
     })
+
+
+@app.route("/api/timetable", methods=["GET"])
+def api_timetable():
+    # 앱 화면의 시간표: ?g=학년&c=반&d=YYYYMMDD(그 날이 든 주, 없으면 이번 주·주말이면 다음 주)
+    classes = tt_classes()
+    out = {"classes": {str(k): v for k, v in classes.items()}, "today": today().strftime("%Y%m%d")}
+    try:
+        g, c = int(request.args.get("g", "0")), int(request.args.get("c", "0"))
+    except ValueError:
+        g = c = 0
+    if not tt_valid(g, c, classes):
+        return jsonify(out)
+    t = today()
+    day = t + timedelta(days=7 - t.weekday()) if t.weekday() >= 5 else t
+    d = request.args.get("d", "")
+    if re.fullmatch(r"\d{8}", d):
+        try:
+            want = datetime.strptime(d, "%Y%m%d").date()
+            if abs((want - t).days) <= 400:
+                day = want
+            else:
+                sec_note("odd", "시간표 날짜를 아주 멀리 물음: " + d)
+        except ValueError:
+            pass
+    mon = day - timedelta(days=day.weekday())
+    fri = mon + timedelta(days=4)
+    out.update({"g": g, "c": c, "mon": mon.strftime("%Y%m%d"),
+                "prev": (mon - timedelta(days=7)).strftime("%Y%m%d"), "next": (mon + timedelta(days=7)).strftime("%Y%m%d"),
+                "range": f"{mon.month}월 {mon.day}일 ~ " + (f"{fri.month}월 " if fri.month != mon.month else "") + f"{fri.day}일",
+                "days": []})
+    try:
+        for x in tt_week(g, c, mon):
+            dd = x["date"]
+            n = max(x["periods"]) if x["periods"] else 0
+            out["days"].append({"date": dd.strftime("%Y%m%d"), "wd": WEEK[dd.weekday()], "md": f"{dd.month}/{dd.day}",
+                                "p": [x["periods"].get(i, "") for i in range(1, n + 1)]})
+    except Exception as e:
+        print("[오류] 시간표", repr(e))
+        out["error"] = True
+    return jsonify(out)
 
 
 # ---------- 급식 알림 (웹 푸시) ----------
@@ -1541,6 +1734,8 @@ def push_state():
         state["quiz"] = [QSUBS[k] for k in sorted(QSUBS)]
     if GONE:
         state["gone"] = dict(GONE)
+    if TT_USERS:   # 챗봇 시간표: 사용자(해시)별로 고른 학년·반
+        state["tt"] = dict(TT_USERS)
     return json.dumps(state, sort_keys=True, separators=(",", ":"))
 
 
@@ -1682,6 +1877,11 @@ def merge_blob(text, source=""):
         for k in data.get("sent", []):
             SENT[str(k)] = True
         sec_merge(data.get("sec"))
+        tt = data.get("tt")
+        if isinstance(tt, dict):   # 지금 서버에서 새로 고른 반이 보관된 것보다 앞섬
+            for h, v in tt.items():
+                if isinstance(h, str) and len(h) <= 40 and isinstance(v, str) and TT_PAT.match(v) and len(TT_USERS) < TT_USERS_MAX:
+                    TT_USERS.setdefault(h, v)
         for s in data.get("quiz", []):   # 울곽 퀴즈 알림. 지금 서버에 있는 것(새로 이은 번호)이 보관된 것보다 앞섬
             pid = str(s.get("p") or "")
             if valid_sub(s) and QUIZ_ID.match(pid) and len(QSUBS) < 3000 and not is_gone(s["endpoint"], s.get("t")):
@@ -1854,7 +2054,7 @@ def handoff():
     while TICK["sending"] and time.time() < end - 16:   # 보내는 중이던 알림은 조금 기다려 마저 보냄
         time.sleep(0.5)
     with PUSH_LOCK:
-        if not SUBS and not QSUBS and not GONE and not SEC_LOG:
+        if not SUBS and not QSUBS and not GONE and not SEC_LOG and not TT_USERS:
             return
         st = json.loads(push_state())
         with SEC_LOCK:
@@ -2025,7 +2225,7 @@ def push_blob():
     with PUSH_LOCK:
         state = push_state()
         BACKUP["saved"] = datetime.now(KST).strftime("%m-%d %H:%M:%S")
-        if not SUBS and not SENT and not QSUBS and not GONE:
+        if not SUBS and not SENT and not QSUBS and not GONE and not TT_USERS:
             return "", 200, {"Content-Type": "text/plain"}
         h = hashlib.sha256(state.encode()).hexdigest()[:16]
         if LAST_BLOB["hash"] != h:
@@ -2539,8 +2739,9 @@ def skill():
     data = request.get_json(silent=True) or {}
     utter = (data.get("userRequest", {}).get("utterance") or "").strip()
     block = (data.get("intent") or {}).get("name", "")
+    user = ((data.get("userRequest") or {}).get("user") or {}).get("id", "")
     try:
-        return jsonify(handle(utter, block))
+        return jsonify(handle(utter, block, str(user)[:200]))
     except requests.Timeout:
         return jsonify(reply([simple_text("나이스 서버 응답이 늦어요. 잠시 뒤 다시 물어봐 주세요.")]))
     except Exception as e:
@@ -2553,7 +2754,7 @@ def test():
     q = request.args.get("q", "")
     b = request.args.get("block", "")
     try:
-        return jsonify(handle(q, b))
+        return jsonify(handle(q, b, request.args.get("u", "")[:40]))
     except Exception as e:
         # 오류 내용은 서버 기록(Render Logs)에만 남김. 나이스 연결 오류에는 인증키가 든 주소가 함께 적히므로 화면에 그대로 보여 주면 안 됨
         print("[오류] /test", repr(e))
