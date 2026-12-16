@@ -1031,12 +1031,30 @@ def tt_parse(u):
     return (int(g.group(1)) if g else 0), (int(c.group(1)) if c else 0)
 
 
+# 과목 → 수업 교실 (나이스엔 수업 교실이 없어 사용자가 알려 준 것만, 12/16). 앱 화면(page.py TT_ROOM)과 맞출 것
+TT_ROOMS = [(re.compile(r"한국사|역사"), "사회2실"), (re.compile(r"사회|윤리|경제|지리|정치|법"), "사회1실"),
+            (re.compile(r"정보|프로그래밍|인공지능|컴퓨터|데이터|알고리즘"), "멀티미디어실")]
+
+
+def tt_room(subj):
+    s = re.sub(r"\[[^\]]*\]", "", subj or "")
+    for pat, room in TT_ROOMS:
+        if pat.search(s):
+            return room
+    return ""
+
+
 def tt_day_text(d):
     ps = d["periods"]
     if not ps:
         return "수업 정보 없음"
     last = max(ps)
-    return "\n".join(f"{p}교시  {ps.get(p) or '-'}" for p in range(1, last + 1))
+    out = []
+    for p in range(1, last + 1):
+        subj = ps.get(p) or "-"
+        room = tt_room(subj) if subj != "-" else ""
+        out.append(f"{p}교시  {subj}" + (f" ({room})" if room else ""))
+    return "\n".join(out)
 
 
 def timetable(utter, user=""):
@@ -1094,7 +1112,7 @@ def timetable(utter, user=""):
     d = [x for x in tt_week(g, c, day) if x["date"] == day][0]
     if not d["periods"]:
         return reply([simple_text(head + "\n\n시간표가 없어요. 휴업일·방학이거나 아직 나이스에 올라오지 않았을 수 있어요.")], q)
-    return reply([simple_text(head + "\n\n" + tt_day_text(d) + "\n\n수업 교실은 나이스에 없어요. '수학1실 어디'처럼 교실 이름을 물으면 자리를 알려 드려요.")], q)
+    return reply([simple_text(head + "\n\n" + tt_day_text(d) + "\n\n다른 과목 교실은 '수학1실 어디'처럼 교실 이름을 물으면 자리를 알려 드려요.")], q)
 
 
 # ---------- 행사 ----------

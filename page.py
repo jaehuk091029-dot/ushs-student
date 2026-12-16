@@ -210,7 +210,9 @@ a.row:hover .t, .links a:hover{text-decoration:underline}
 .ttg .c{min-height:44px; background:#fff}
 .ttg .c.now{background:#fbf0e1}
 .ttg .c.x{color:#bbb}
-.ttg .c.go{cursor:pointer}
+.ttg .c.go{cursor:pointer; flex-direction:column}
+.ttg .c small.rm{font-size:11px; color:#8a6a3c; line-height:1.2}
+.ttg .c br{display:none}
 .ttg .c.go:hover, .ttg .c.go:focus{background:#f3e7d6; outline:none; text-decoration:underline}
 .ttg .c.off{color:#999; background:#f8f7f5; font-size:12px}
 .ttnote{font-size:12.5px; color:#777; margin:6px 0 0}
@@ -749,6 +751,7 @@ footer a{text-decoration:underline}
       else if (k === "m" || k === "f"){ var iw = Math.min(u * 0.34, 9); s.appendChild(sv("rect", {x: cx - iw / 2, y: cy - iw * 0.75, width: iw, height: iw * 1.5, fill: k === "m" ? "#2f6fe4" : "#e0443c"})); }
       else if (k === "e"){ var er = Math.min(u * 0.3, 8); s.appendChild(sv("circle", {cx: cx, cy: cy, r: er, fill: "#fff", stroke: "#222", "stroke-width": 1.6})); s.appendChild(sv("circle", {cx: cx, cy: cy, r: er * 0.35, fill: "#222"})); }
     });
+    (f.wl || []).forEach(function(w){ s.appendChild(sv("path", {d: "M" + w[0] + " " + w[1] + "L" + w[2] + " " + w[3], stroke: line, "stroke-width": 1.4, "stroke-linecap": "square", fill: "none"})); });   // 따로 그은 벽 선
     (f.r || []).forEach(function(r, i){   // 찾은 방·화장실·계단을 분홍으로 덮어 칠함 (글자보다 먼저 그려서 글자가 위에 보임)
       var on = mRect[i] || (mFac[r[4]] ? (hitFac === r[4] ? 2 : 1) : 0);
       if (on) s.appendChild(sv("rect", {x: r[0], y: r[1], width: r[2], height: r[3], fill: "#ff7cc4", "fill-opacity": on === 2 ? 0.45 : 0.3, stroke: "#d6007f", "stroke-width": on === 2 ? 3.5 : 2.2}));
@@ -1226,10 +1229,11 @@ footer a{text-decoration:underline}
     if (TT.pickG) for (var k = 1; k <= (cl[TT.pickG] || 4); k++) (function(k){ chip(cb, k + "반", TT.pickG === TT.g && k === TT.c, function(){ TT.g = TT.pickG; TT.c = k; ttSave(TT.g, TT.c); $("ttpick").hidden = true; loadTT(""); }); })(k);
   }
   // 나이스 시간표에는 수업 교실이 없음(우리 학교는 강의실 칸에 반 번호만 들어 있음) → 과목 이름으로 지도에서 그 과목 교실을 찾아 줌
+  // 12/16 사용자: 한국사는 사회2실, 사회는 사회1실, 정보 과목(인공지능 기초·데이터 과학 등)은 멀티미디어실
   var TT_ROOM = [
     [/물리|전자기|역학|양자|열역학/, "물리"], [/화학/, "화학"], [/생명|생물|유전|세포/, "생물"], [/지구|천문|천체|기상|해양/, "지구"],
     [/수학|대수|기하|미적|확률|통계|해석/, "수학"], [/국어|문학|독서|화법|작문|언어|매체/, "국어"], [/영어|English/i, "영어"],
-    [/사회|역사|한국사|윤리|경제|지리|정치|법/, "사회"], [/정보|프로그래밍|인공지능|컴퓨터|데이터|알고리즘/, "정보"],
+    [/한국사|역사/, "사회2실"], [/사회|윤리|경제|지리|정치|법/, "사회1실"], [/정보|프로그래밍|인공지능|컴퓨터|데이터|알고리즘/, "멀티미디어실"],
     [/음악/, "음악실"], [/미술/, "미술실"], [/체육|운동|스포츠/, "체육관"]
   ];
   function ttRoomKw(t){
@@ -1240,7 +1244,7 @@ footer a{text-decoration:underline}
     }
     return "";
   }
-  function ttGoRoom(kw){ if (!MAP.length) return; $("mq").value = kw; mapQuery(kw, false); go("s-map"); }
+  function ttGoRoom(kw){ if (!MAP.length) return; $("mq").value = kw; mapQuery(kw, false); if (MHITS.length === 1) mapPick(0); go("s-map"); }
   function drawTT(d){
     var box = $("ttbox"); box.textContent = "";
     $("ttchg").hidden = false;
@@ -1265,13 +1269,14 @@ footer a{text-decoration:underline}
         if (!x.p.length) g.appendChild(el("div", cls + " off", i ? "" : "수업 없음"));
         else {
           var kw = t ? ttRoomKw(t) : "", cell = el("div", cls + (t ? "" : " x") + (kw ? " go" : ""), t || "-");
+          if (/실$|관$/.test(kw)){ cell.appendChild(document.createElement("br")); cell.appendChild(el("small", "rm", kw)); }
           if (kw){ cell.setAttribute("role", "button"); cell.tabIndex = 0; cell.title = kw + " 교실 지도에서 찾기"; cell.onclick = function(){ ttGoRoom(kw); }; cell.onkeydown = function(e){ if (e.key === "Enter") ttGoRoom(kw); }; }
           g.appendChild(cell);
         }
       });
     }
     box.appendChild(g);
-    box.appendChild(el("p", "ttnote", "나이스에 올라온 시간표예요. 바뀐 수업은 반영이 늦을 수 있어요. 나이스에는 수업 교실이 없어서, 과목을 누르면 학교 지도에서 그 과목 교실들을 찾아 보여 줘요."));
+    box.appendChild(el("p", "ttnote", "나이스에 올라온 시간표예요. 바뀐 수업은 반영이 늦을 수 있어요. 과목을 누르면 학교 지도에서 그 과목 교실을 찾아 보여 줘요."));
   }
   function loadTT(mon){
     TT.manual = !!mon;
