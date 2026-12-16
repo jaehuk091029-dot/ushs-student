@@ -144,6 +144,28 @@ a.row:hover .t, .links a:hover{text-decoration:underline}
 #hits .row:last-child{border-bottom:0}
 #hits .muted{padding:8px 10px}
 .ftabs{display:flex; gap:6px; margin-bottom:10px}
+.msearch{display:flex; margin-bottom:8px}
+.msearch input{flex:1; min-width:0; border:1px solid #8a8076; border-right:0; padding:8px 11px; font:inherit; font-size:16px; background:#fff; color:#222; border-radius:0; -webkit-appearance:none}
+.msearch input:focus{outline:2px solid #2b2520; outline-offset:-2px}
+.msearch button{background:#2b2520; color:#fff; border:0; padding:0 14px; font-size:14.5px; font-weight:700; white-space:nowrap}
+.mquick{display:flex; flex-wrap:wrap; gap:5px; margin:0 0 8px}
+.mquick button{background:#fff; color:#333; border:1px solid #c9c4be; padding:3px 10px; font-size:13.5px}
+.mhits{border:1px solid #c9c4be; background:#fff; margin:0 0 10px; max-height:168px; overflow:auto}
+.mhits button{display:flex; width:100%; gap:8px; align-items:baseline; text-align:left; background:#fff; border:0; border-bottom:1px solid #eee; padding:7px 10px; font-size:14.5px; color:#222}
+.mhits button:last-child{border-bottom:0}
+.mhits button b{font-weight:700}
+.mhits button .no{color:#a0651f; font-weight:700; font-size:13.5px}
+.mhits button span:last-child{margin-left:auto; color:#666; font-size:13px; white-space:nowrap}
+.mhits button[aria-current="true"]{background:#fff0f8}
+.mhits button[aria-current="true"] b{color:#d6007f}
+.mhits .muted{padding:7px 10px; font-size:14px; color:#666}
+.mcount{font-size:13px; color:#666; margin:-4px 0 6px}
+.ftabs button sup{display:inline-block; margin-left:3px; min-width:17px; padding:0 4px; font-size:11px; line-height:16px; vertical-align:2px; background:#d6007f; color:#fff; font-weight:700}
+.ftabs button[aria-selected="true"] sup{background:#fff; color:#d6007f}
+#mapbox svg.q text{opacity:.32}
+#mapbox svg.q text.cap, #mapbox svg.q text.hit, #mapbox svg.q text.mt{opacity:1}
+#mapbox text.mt{fill:#d6007f}
+#mapbox text.mt tspan.no{fill:#d6007f}
 .ftabs button{flex:1; max-width:90px; background:#fff; color:#333; border:1px solid #4a4138; padding:7px 0; font-size:15px; font-weight:800}
 .ftabs button[aria-selected="true"]{background:#2b2520; color:#fff}
 #mapbox{border:1px solid #d9d9d9; background:#fff; overflow:auto; -webkit-overflow-scrolling:touch}
@@ -296,6 +318,9 @@ footer a{text-decoration:underline}
     <section id="s-promo" hidden><div class="shead"><h3>소식</h3></div><div id="promo"></div></section>
   </div>
   <section id="s-map" class="wide" hidden><div class="shead"><h3><i>학교</i> 지도</h3><a href="/3d">🏫 3D로 보기 ⟩</a></div>
+    <form class="msearch" id="msf" role="search"><input id="mq" type="search" placeholder="교실 이름·번호 (예: 물리, B301)" aria-label="지도에서 찾기" autocomplete="off"><button type="submit">찾기</button></form>
+    <div class="mquick" id="mquick"></div>
+    <div class="mhits" id="mhits" hidden></div>
     <div class="ftabs" id="ftabs" role="tablist"></div>
     <div id="mapbox"></div>
     <div class="legend">
@@ -621,6 +646,70 @@ footer a{text-decoration:underline}
   function sv(tag, at){ var e = document.createElementNS(NS, tag); for (var k in at) e.setAttribute(k, at[k]); return e; }
   function norm(s){ return (s || "").toLowerCase().replace(/\s+/g, ""); }
   var ZOOMS = [1, 1.5, 2, 3, 4, 5], zoomAt = 0, FILL = {r: "#fff", s: "#fff", m: "#fff", f: "#fff", e: "#fff", h: "#ddd8d1", o: "#ece9e5", x: "#ece9e5", g: "#edf3e4", d: "none"};
+  // ----- 지도 안에서 찾기 (12/16) -----
+  // 지도를 띄운 채로 글자를 넣으면 모든 층에서 맞는 방을 찾아: 층 단추에 개수, 지금 층 지도에는 분홍 칸으로 칠하고 나머지 글자는 흐리게.
+  // 화장실·계단·승강기는 이름이 없는 그림이라 종류(r 의 다섯째 칸 m·f·s·e)로 찾음. 결과를 누르면 그 층으로 가서 그 방을 크게 보여 줌.
+  var MQ = "", MHITS = [], MCUR = -1, hitFac = null;
+  var MFAC = [["m", "남자화장실", ["남자화장실", "남화장실", "화장실", "남자"]], ["f", "여자화장실", ["여자화장실", "여화장실", "화장실", "여자"]],
+              ["s", "계단", ["계단"]], ["e", "승강기", ["승강기", "엘리베이터", "엘베"]]];
+  var MALIAS = {"도서관": "도서실", "편의점": "매점", "헬스장": "울곽gym", "헬스": "울곽gym", "급식": "식당", "강당": "박학당"};
+  var MQUICK = ["화장실", "계단", "승강기", "교무실", "보건실", "도서실", "매점", "식당"];
+  function inRect(f, x, y){   // 글자 가운데를 품는 가장 작은 방 칸 (분홍으로 칠할 자리)
+    var best = -1, area = 1e9;
+    (f.r || []).forEach(function(r, i){ if (x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3] && r[2] * r[3] < area){ area = r[2] * r[3]; best = i; } });
+    return best;
+  }
+  function mapFind(q){
+    var n = norm(q), out = [];
+    if (!n) return out;
+    var n2 = MALIAS[n] || n;
+    MAP.forEach(function(f, k){
+      f.t.forEach(function(t, i){
+        var name = norm(t[4]), num = norm(t[5]), b = norm(t[6]);
+        if (!name && !num) return;
+        if (name.indexOf(n2) >= 0 || (num && num.indexOf(n2) >= 0) || (b && (n2 === b || n2 + "동" === b)))
+          out.push({floor: k, room: i, title: t[4] || t[5], num: t[4] ? t[5] : "", where: (t[6] ? t[6] + " " : "") + f.n});
+      });
+      if (n2.length >= 2) MFAC.forEach(function(fc){
+        if (!fc[2].some(function(w){ return w.indexOf(n2) >= 0; })) return;
+        var c = (f.r || []).filter(function(r){ return r[4] === fc[0]; }).length;
+        if (c) out.push({floor: k, fac: fc[0], title: fc[1], num: c + "곳", where: f.n, cnt: c});
+      });
+    });
+    return out;
+  }
+  function mapClear(){ $("mq").value = ""; MQ = ""; MHITS = []; MCUR = -1; hitFac = null; drawHits(); }   // 위쪽 검색·3D 에서 방을 골라 올 때는 지도 찾기를 비움
+  function mapHitsOn(k){ return MHITS.filter(function(h){ return h.floor === k; }); }
+  function mapQuery(q, pick){
+    MQ = norm(q); MHITS = mapFind(q); MCUR = -1; hitRoom = -1; hitFac = null;
+    if (MHITS.length && !mapHitsOn(floorNow).length) floorNow = MHITS[0].floor;   // 지금 층엔 없으면 처음 나오는 층으로
+    if (pick && MHITS.length) return mapPick(0);
+    drawMap(true); drawHits();
+  }
+  function mapPick(i){
+    var h = MHITS[i]; if (!h) return;
+    MCUR = i; floorNow = h.floor; hitRoom = h.room != null ? h.room : -1; hitFac = h.fac || null;
+    drawMap(hitRoom < 0); drawHits();
+  }
+  function drawHits(){
+    var box = $("mhits"); box.textContent = "";
+    if (!MQ){ box.hidden = true; return; }
+    box.hidden = false;
+    if (!MHITS.length){ box.appendChild(el("div", "muted", "'" + $("mq").value + "'(이)라는 곳을 지도에서 못 찾았어요. 방 이름 일부나 호실 번호(예: B301)로 찾아 보세요.")); return; }
+    MHITS.slice(0, 80).forEach(function(h, i){
+      var b = document.createElement("button"); b.type = "button";
+      if (i === MCUR) b.setAttribute("aria-current", "true");
+      b.appendChild(el("b", "", h.title));
+      if (h.num) b.appendChild(el("span", "no", h.num));
+      b.appendChild(el("span", "", h.where));
+      b.onclick = function(){ mapPick(i); };
+      box.appendChild(b);
+    });
+  }
+  $("msf").onsubmit = function(e){ e.preventDefault(); mapQuery($("mq").value, true); if (PHONE.matches) $("mq").blur(); };
+  $("mq").addEventListener("input", function(){ mapQuery(this.value); });
+  MQUICK.forEach(function(w){ var b = el("button", "", w); b.type = "button"; b.onclick = function(){ $("mq").value = w; mapQuery(w, w !== "화장실" && w !== "계단" && w !== "승강기"); }; $("mquick").appendChild(b); });
+
   function drawMap(keep){
     var f = MAP[floorNow], box = $("mapbox"); if (!f) return;
     // 크게·작게를 눌렀을 때는 보고 있던 곳이 그대로 가운데에 오도록 자리를 기억해 둠
@@ -630,6 +719,9 @@ footer a{text-decoration:underline}
     box.textContent = "";
     var s = sv("svg", {viewBox: "0 0 " + f.w + " " + f.h, role: "img", "aria-label": f.n[0] + "층 지도 (본관동·실험동)"}), line = "#6a5f53";
     s.style.width = (ZOOMS[zoomAt] * 100) + "%";
+    var here = mapHitsOn(floorNow), mRoom = {}, mRect = {}, mFac = {};
+    if (MQ){ s.setAttribute("class", "q"); here.forEach(function(h){ if (h.fac) mFac[h.fac] = 1; else { mRoom[h.room] = 1; var ri = inRect(f, f.t[h.room][0], f.t[h.room][1]); if (ri >= 0) mRect[ri] = 1; } }); }
+    var hitRect = hit ? inRect(f, hit[0], hit[1]) : -1; if (hitRect >= 0) mRect[hitRect] = 2;   // 고른 방은 동그라미 대신 방 칸 전체를 진하게
     function cross(x, y, w, h){ s.appendChild(sv("path", {d: "M" + x + " " + y + "L" + (x + w) + " " + (y + h) + "M" + (x + w) + " " + y + "L" + x + " " + (y + h), stroke: "#b9b1a8", "stroke-width": 1, fill: "none"})); }
     // 복도: 먼저 테두리 선까지 그리고, 그 위에 색만 한 번 더 칠해서 복도끼리 맞닿은 안쪽 선은 지우고 바깥 테두리만 남긴다
     (f.c || []).forEach(function(c){ s.appendChild(sv("rect", {x: c[0], y: c[1], width: c[2], height: c[3], fill: "#d6d0c8", stroke: line, "stroke-width": 2.6})); });
@@ -653,6 +745,10 @@ footer a{text-decoration:underline}
       else if (k === "m" || k === "f"){ var iw = Math.min(u * 0.34, 9); s.appendChild(sv("rect", {x: cx - iw / 2, y: cy - iw * 0.75, width: iw, height: iw * 1.5, fill: k === "m" ? "#2f6fe4" : "#e0443c"})); }
       else if (k === "e"){ var er = Math.min(u * 0.3, 8); s.appendChild(sv("circle", {cx: cx, cy: cy, r: er, fill: "#fff", stroke: "#222", "stroke-width": 1.6})); s.appendChild(sv("circle", {cx: cx, cy: cy, r: er * 0.35, fill: "#222"})); }
     });
+    (f.r || []).forEach(function(r, i){   // 찾은 방·화장실·계단을 분홍으로 덮어 칠함 (글자보다 먼저 그려서 글자가 위에 보임)
+      var on = mRect[i] || (mFac[r[4]] ? (hitFac === r[4] ? 2 : 1) : 0);
+      if (on) s.appendChild(sv("rect", {x: r[0], y: r[1], width: r[2], height: r[3], fill: "#ff7cc4", "fill-opacity": on === 2 ? 0.45 : 0.3, stroke: "#d6007f", "stroke-width": on === 2 ? 3.5 : 2.2}));
+    });
     (f.l || []).forEach(function(l){   // 건물 이름표
       var tx = sv("text", {x: l[0], y: l[1] + l[2] * 0.36, "font-size": l[2], "class": "cap"}); tx.textContent = l[3]; s.appendChild(tx);
     });
@@ -660,9 +756,9 @@ footer a{text-decoration:underline}
       // 방 이름 줄들 아래에 호실 번호를 조금 작게 한 줄 더 적고, 그 덩어리 전체를 방 가운데에 맞춤
       var lines = t[3].split("|"), fs = t[2], lh = fs * 1.15, num = t[5] || "", nfs = t[7] || fs * 0.8, nh = num ? nfs * 1.15 : 0;
       var on = i === hitRoom;
-      if (on) s.appendChild(sv("circle", {cx: t[0], cy: t[1], r: 34, fill: "#ffe3f3", "fill-opacity": 0.85, stroke: "#d6007f", "stroke-width": 2.5}));
+      if (on && hitRect < 0) s.appendChild(sv("circle", {cx: t[0], cy: t[1], r: 34, fill: "#ffe3f3", "fill-opacity": 0.85, stroke: "#d6007f", "stroke-width": 2.5}));
       var tx = sv("text", {x: t[0], y: t[1] - (lines.length * lh + nh) / 2 + lh / 2 + fs * 0.36, "font-size": fs});
-      if (on) tx.setAttribute("class", "hit");
+      if (on) tx.setAttribute("class", "hit"); else if (mRoom[i]) tx.setAttribute("class", "mt");
       lines.forEach(function(l, k){ var sp = sv("tspan", {x: t[0]}); if (k) sp.setAttribute("dy", lh); sp.textContent = l; tx.appendChild(sp); });
       if (num){ var np = sv("tspan", {x: t[0], dy: lh / 2 + nh / 2 + (nfs - fs) * 0.36, "font-size": nfs, "class": "no"}); np.textContent = num; tx.appendChild(np); }
       s.appendChild(tx);
@@ -674,8 +770,9 @@ footer a{text-decoration:underline}
     // 위쪽 단추: 층 → 크게·작게
     var tabs = $("ftabs"); tabs.textContent = "";
     MAP.forEach(function(m, k){
-      var b = el("button", "", m.n); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", k === floorNow ? "true" : "false");
-      b.onclick = function(){ floorNow = k; hitRoom = -1; drawMap(true); };
+      var b = el("button", "", m.n), c = MQ ? mapHitsOn(k).reduce(function(a, h){ return a + (h.cnt || 1); }, 0) : 0; b.setAttribute("role", "tab");
+      if (c){ b.appendChild(el("sup", "", String(c))); b.setAttribute("aria-label", m.n + ", 찾은 곳 " + c + "개"); } b.setAttribute("aria-selected", k === floorNow ? "true" : "false");
+      b.onclick = function(){ floorNow = k; hitRoom = -1; hitFac = null; MCUR = -1; drawMap(true); drawHits(); };
       tabs.appendChild(b);
     });
     [["－", -1], ["＋", 1]].forEach(function(z){
@@ -693,7 +790,7 @@ footer a{text-decoration:underline}
   function roomHash(){
     var m = /^#room=(\d+)\.(\d+)$/.exec(location.hash), f = m && MAP[+m[1]];
     if (!f || !f.t[+m[2]]) return;
-    floorNow = +m[1]; hitRoom = +m[2]; drawMap();
+    mapClear(); floorNow = +m[1]; hitRoom = +m[2]; drawMap();
     setTimeout(function(){ go("s-map"); }, 60);
     setTimeout(function(){ go("s-map"); }, 1200);   // 위쪽 급식·일정이 늦게 채워져 자리가 밀리면 한 번 더 맞춤
   }
@@ -1068,7 +1165,7 @@ footer a{text-decoration:underline}
       if (!h.act.url){ r.setAttribute("role", "button"); r.tabIndex = 0;
         r.onclick = function(){
           if (h.act.month){ termMonth = h.act.month; drawTerm(); }
-          if (h.act.room != null){ floorNow = h.act.floor; hitRoom = h.act.room; drawMap(); go("s-map"); } else go(h.act.sec);
+          if (h.act.room != null){ mapClear(); floorNow = h.act.floor; hitRoom = h.act.room; drawMap(); go("s-map"); } else go(h.act.sec);
           box.hidden = true;
         };
         r.onkeydown = function(e){ if (e.key === "Enter") r.onclick(); };
