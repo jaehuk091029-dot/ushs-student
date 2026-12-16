@@ -191,6 +191,35 @@ a.row:hover .t, .links a:hover{text-decoration:underline}
 #ttpick .cap{font-size:14.5px; color:#444; margin:0 0 2px}
 #ttpick .chips{margin:6px 0 10px}
 @media (min-width: 900px){ .ttg > div{font-size:14.5px; padding:7px 6px} .ttg{grid-template-columns:44px repeat(5, minmax(0, 1fr))} .ttg .c{min-height:48px} }
+/* 폰 메뉴(세 막대) · 링크 모음 접기 · 바로가기 더보기 */
+.burger{display:none; flex:none; width:52px; background:#2b2520; border:0; padding:0; position:relative; color:#fff}
+.burger i{position:absolute; left:15px; width:22px; height:3px; background:#fff; transition:transform .15s, opacity .15s}
+.burger i:nth-child(1){top:calc(50% - 9px)} .burger i:nth-child(2){top:calc(50% - 1.5px)} .burger i:nth-child(3){top:calc(50% + 6px)}
+.burger.x i:nth-child(1){transform:translateY(7.5px) rotate(45deg)} .burger.x i:nth-child(2){opacity:0} .burger.x i:nth-child(3){transform:translateY(-7.5px) rotate(-45deg)}
+.mmenu{background:#e7e5e2; border-bottom:1px solid #4a4138}
+.mmenu .wrap > *{display:flex; align-items:center; justify-content:space-between; width:100%; background:none; border:0; border-bottom:1px solid #4a4138; padding:15px 20px; font-size:17px; color:#222; text-align:left}
+.mmenu .wrap > *:last-child{border-bottom:0}
+.mmenu .wrap > *:after{content:""; width:9px; height:9px; border-top:2.5px solid #3a332c; border-right:2.5px solid #3a332c; transform:rotate(45deg); margin-right:4px}
+.mmenu .wrap > a:after{transform:none; border:0; width:auto; height:auto; content:"새 창"; font-size:12.5px; color:#6a5f53; margin:0}
+.mmenu .mcap{display:block; padding:12px 20px 6px; font-size:13px; font-weight:700; color:#6a5f53; border-bottom:1px solid #4a4138}
+.mmenu .mcap:after{display:none}
+.vbar{background:#e7e5e2; border-bottom:1px solid #d9d9d9}
+.vbar button{background:none; border:0; padding:11px 16px; font-size:15px; font-weight:700; color:#2b2520}
+#s-more.fold #more{display:none}
+#s-more.fold .shead{margin-bottom:0}
+#linksxb{margin-top:8px}
+@media (max-width: 899px){
+  .burger{display:block}
+  .bar nav a.pc{display:none}
+  .bar nav a:first-child{background:none}
+  .mpage{display:none !important}
+  body.m .find, body.m .meal, body.m .body{display:none}
+  body.v .find, body.v .meal{display:none}
+  body.v .body > *:not(.on):not(#vbar):not(footer), body.v .cols > section:not(.on){display:none !important}
+  body.v .mpage.on:not([hidden]){display:block !important}
+  body.v #s-more.fold #more{display:block}
+  body.v #s-more #moretg{display:none}
+}
 footer{padding:18px 16px 0; font-size:12.5px; color:#777; line-height:1.7}
 footer a{text-decoration:underline}
 
@@ -213,9 +242,27 @@ footer a{text-decoration:underline}
 <body>
 <div class="top"><div class="wrap"><img src="/icon.png?v=2" alt=""><span class="nm"><b>__SCHOOL__</b><small>ULSAN SCIENCE HIGH SCHOOL</small></span></div></div>
 <div class="bar"><div class="wrap">
-  <nav><a href="#meal">급식</a><a href="#s-tt">시간표</a><a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec" target="_blank" rel="noopener">게시판</a><a href="https://pf.kakao.com/_VGtxeX/chat" target="_blank" rel="noopener">챗봇</a><a href="#s-clubs" id="navclub">동아리</a><a href="#s-links">바로가기</a><a href="#s-sched">일정</a><a href="#s-news">기사</a><a href="#s-map">지도</a><a href="#s-conn">AI</a><a href="#s-more">링크</a></nav>
+  <button class="burger" id="burger" aria-label="전체 메뉴" aria-expanded="false" aria-controls="mmenu"><i></i><i></i><i></i></button>
+  <nav><a href="#meal">급식</a><a href="#s-tt">시간표</a><a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec" target="_blank" rel="noopener">게시판</a><a href="https://pf.kakao.com/_VGtxeX/chat" target="_blank" rel="noopener">챗봇</a><a href="#s-clubs" id="navclub" class="pc">동아리</a><a href="#s-links">바로가기</a><a href="#s-sched">일정</a><a href="#s-news" class="pc">기사</a><a href="#s-map">지도</a><a href="#s-conn" class="pc">AI</a><a href="#s-more" class="pc">링크</a></nav>
   <span id="clock"></span>
 </div></div>
+
+<nav class="mmenu" id="mmenu" aria-label="전체 메뉴" hidden><div class="wrap">
+  <span class="mcap">이 화면에서 보기</span>
+  <button data-go="meal">급식</button>
+  <button data-go="s-tt">우리 반 시간표</button>
+  <button data-go="s-links">바로가기</button>
+  <button data-go="s-sched">학사일정</button>
+  <button data-go="s-map">학교 지도</button>
+  <span class="mcap">메뉴에서만 보기</span>
+  <button data-view="s-clubs">동아리</button>
+  <button data-view="s-news">학교 기사</button>
+  <button data-view="s-conn">AI 커넥터</button>
+  <button data-view="s-more">링크 모음</button>
+  <span class="mcap">다른 곳으로</span>
+  <a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec" target="_blank" rel="noopener">게시판</a>
+  <a href="https://pf.kakao.com/_VGtxeX/chat" target="_blank" rel="noopener">챗봇</a>
+</div></nav>
 
 <div class="find"><div class="wrap">
   <input id="q" type="search" placeholder="검색: 교실 이름·호실 번호, 링크, 일정, 기사" autocomplete="off" aria-label="검색">
@@ -235,15 +282,16 @@ footer a{text-decoration:underline}
 </div></div>
 
 <div class="wrap body">
+  <div class="vbar" id="vbar" hidden><button id="vback">‹ 처음 화면으로</button></div>
   <section id="s-tt" class="wide"><div class="shead"><h3><i>우리 반</i> 시간표</h3><button class="lnk" id="ttchg" hidden>반 바꾸기</button></div>
     <div id="ttpick" hidden><p class="cap">학년과 반을 고르면 이 기기에 기억해 두고 다음부터 바로 보여 줘요.</p><div class="chips" id="ttg" role="group" aria-label="학년"></div><div class="chips" id="ttc" role="group" aria-label="반" hidden></div></div>
     <div id="ttbox"></div>
   </section>
   <div class="cols">
-    <section id="s-links" hidden><div class="shead"><h3>바로가기</h3><a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec?go=links" target="_blank" rel="noopener">마스터 편집 ⟩</a></div><div id="links"></div></section>
-    <section id="s-clubs" hidden><div class="shead"><h3>동아리</h3></div><button id="cbtn" class="cbtn">동아리 살펴보기</button><div id="cpanel" hidden><div class="chips" id="ccat"></div><div class="chips sub" id="csub" hidden></div><div id="clubs"></div></div></section>
+    <section id="s-links" hidden><div class="shead"><h3>바로가기</h3><a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec?go=links" target="_blank" rel="noopener">마스터 편집 ⟩</a></div><div id="links"></div><div id="linksx" hidden></div><button class="morebtn" id="linksxb" aria-expanded="false" hidden>더보기</button></section>
+    <section id="s-clubs" class="mpage" hidden><div class="shead"><h3>동아리</h3></div><button id="cbtn" class="cbtn">동아리 살펴보기</button><div id="cpanel" hidden><div class="chips" id="ccat"></div><div class="chips sub" id="csub" hidden></div><div id="clubs"></div></div></section>
     <section id="s-sched"><div class="shead"><h3><i>학사</i>일정</h3><a id="homelink" hidden target="_blank" rel="noopener">학교 홈페이지 ⟩</a></div><div id="sched"><div class="muted">불러오는 중…</div></div></section>
-    <section id="s-news" hidden><div class="shead"><h3><i>학교</i> 기사</h3><a href="https://news.google.com/search?q=%EC%9A%B8%EC%82%B0%EA%B3%BC%ED%95%99%EA%B3%A0&hl=ko&gl=KR&ceid=KR:ko" target="_blank" rel="noopener">더보기 ⟩</a></div><div id="news"></div></section>
+    <section id="s-news" class="mpage" hidden><div class="shead"><h3><i>학교</i> 기사</h3><a href="https://news.google.com/search?q=%EC%9A%B8%EC%82%B0%EA%B3%BC%ED%95%99%EA%B3%A0&hl=ko&gl=KR&ceid=KR:ko" target="_blank" rel="noopener">더보기 ⟩</a></div><div id="news"></div></section>
     <section id="s-events" hidden><div class="shead"><h3>행사</h3></div><div id="events"></div></section>
     <section id="s-promo" hidden><div class="shead"><h3>소식</h3></div><div id="promo"></div></section>
   </div>
@@ -259,8 +307,8 @@ footer a{text-decoration:underline}
       <span id="mapby"></span>
     </div>
   </section>
-  <section id="s-conn" class="wide" hidden><div class="shead"><h3><i>AI</i> 커넥터</h3></div><div id="conn"></div></section>
-  <section id="s-more" class="wide" hidden><div class="shead"><h3>링크 모음</h3></div><div id="more"></div></section>
+  <section id="s-conn" class="wide mpage" hidden><div class="shead"><h3><i>AI</i> 커넥터</h3></div><div id="conn"></div></section>
+  <section id="s-more" class="wide fold" hidden><div class="shead"><h3>링크 모음</h3><button class="lnk" id="moretg" aria-expanded="false" aria-controls="more">펼치기</button></div><div id="more"></div></section>
   <footer>학생들이 편하게 쓰도록 만든 안내 페이지이며, 학교 공식 홈페이지가 아닙니다.<br>급식·시간표: 나이스 교육정보 개방 포털 · 학사일정: 학교 학사일정표, 나이스 · 기사: 구글 뉴스</footer>
 </div>
 
@@ -374,6 +422,11 @@ footer a{text-decoration:underline}
     BOOT.info = null;
     return (pre || getJSON("/api/info")).then(function(d){
       fill("s-links", "links", d.links, function(x){ return {title:x.title, desc:[x.desc, x.by].filter(Boolean).join("\n"), url:x.url}; });
+      // 교직원 위치 찾기·교무실별 교직원 검색은 '더보기'를 눌러야 보임 (이름은 게시판에서 바뀔 수 있어 글자로 찾음)
+      var lk = $("links"), lx = $("linksx"), rows = [].slice.call(lk.children);
+      lx.textContent = "";
+      (d.links || []).forEach(function(x, i){ if (/교직원|교무실/.test(x.title || "") && rows[i]) lx.appendChild(rows[i]); });
+      $("linksxb").hidden = !lx.children.length; linksx(LXOPEN);
       INFO = d; $("mapby").textContent = d.mapBy || ""; 
       fill("s-events", "events", d.events, function(x){ return {title:x.title, desc:x.desc, url:x.url, side:x.day}; });
       fill("s-promo", "promo", d.promo, function(x){ return {title:x.title, desc:x.desc, url:x.url, image:x.image}; });
@@ -977,7 +1030,11 @@ footer a{text-decoration:underline}
   };
 
   // ----- 검색 -----
-  function go(id){ if (id === "s-clubs") openClubs(); var e = $(id); if (e && !e.hidden) e.scrollIntoView({behavior: "smooth", block: "start"}); }
+  function go(id){
+    if (id === "s-clubs") openClubs();
+    if (id === "s-more") moreFold(true);
+    var e = $(id);
+    if (e && PHONE.matches && e.classList.contains("mpage")){ $("hits").hidden = true; return uiOpen({ui: "view", id: id}); } if (e && !e.hidden) e.scrollIntoView({behavior: "smooth", block: "start"}); }
   function search(q){
     var n = norm(q), out = [], seen = {};
     if (!n) return out;
@@ -1021,6 +1078,39 @@ footer a{text-decoration:underline}
   }
   $("q").addEventListener("input", showHits);
   $("q").addEventListener("focus", showHits);
+
+  // ----- 바로가기 더보기 · 링크 모음 접기 -----
+  var LXOPEN = false;
+  function linksx(open){ LXOPEN = open; $("linksx").hidden = !open; $("linksxb").textContent = open ? "접기" : "더보기 (교직원 찾기 " + $("linksx").children.length + "개)"; $("linksxb").setAttribute("aria-expanded", open ? "true" : "false"); }
+  $("linksxb").onclick = function(){ linksx(!LXOPEN); };
+  function moreFold(open){
+    $("s-more").classList.toggle("fold", !open); $("moretg").textContent = open ? "숨기기" : "펼치기"; $("moretg").setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  $("moretg").onclick = function(){ var open = $("s-more").classList.contains("fold"); moreFold(open); try { localStorage.setItem("ushs-more", open ? "1" : ""); } catch (e) {} };
+  try { moreFold(localStorage.getItem("ushs-more") === "1"); } catch (e) {}
+
+  // ----- 폰 메뉴 (세 막대) -----
+  // 폰에서는 동아리·기사·AI 커넥터를 첫 화면에서 빼고, 세 막대 → 메뉴 → 그 항목만 보이는 화면으로 넘어감. 뒤로 가기 버튼도 됨. PC 는 그대로
+  var PHONE = window.matchMedia ? matchMedia("(max-width: 899px)") : {matches: false}, PEND = "";
+  function uiShow(s){
+    var b = document.body, m = !!(s && s.ui === "menu"), v = s && s.ui === "view" ? $(s.id) : null;
+    b.classList.toggle("m", m); $("mmenu").hidden = !m;
+    b.classList.toggle("v", !!v); $("vbar").hidden = !v;
+    [].forEach.call(document.querySelectorAll(".body .on"), function(e){ e.classList.remove("on"); });
+    if (v){ v.classList.add("on"); if (v.parentNode.classList.contains("cols")) v.parentNode.classList.add("on"); if (s.id === "s-clubs") openClubs(); }
+    $("burger").classList.toggle("x", m); $("burger").setAttribute("aria-expanded", m ? "true" : "false");
+    $("burger").setAttribute("aria-label", m ? "메뉴 닫기" : "전체 메뉴");
+    if (m || v) scrollTo(0, 0);
+  }
+  function uiState(){ var s = history.state; return s && s.ui ? s : null; }
+  function uiOpen(s){ if (uiState()) history.replaceState(s, ""); else history.pushState(s, ""); uiShow(s); }
+  function uiHome(id){ PEND = id || ""; if (uiState()) history.back(); else { uiShow(null); if (PEND){ go(PEND); PEND = ""; } } }
+  addEventListener("popstate", function(){ uiShow(uiState()); if (PEND){ var id = PEND; PEND = ""; setTimeout(function(){ go(id); }, 30); } });
+  $("burger").onclick = function(){ var s = uiState(); if (s && s.ui === "menu") uiHome(); else uiOpen({ui: "menu"}); };
+  $("vback").onclick = function(){ uiHome(); };
+  [].forEach.call(document.querySelectorAll("#mmenu [data-go]"), function(b){ b.onclick = function(){ uiHome(b.getAttribute("data-go")); }; });
+  [].forEach.call(document.querySelectorAll("#mmenu [data-view]"), function(b){ b.onclick = function(){ uiOpen({ui: "view", id: b.getAttribute("data-view")}); }; });
+  if (uiState()) uiShow(uiState());
 
   // ----- 우리 반 시간표 (나이스) -----
   var TT = {g:0, c:0, mon:"", classes:null, pickG:0};
