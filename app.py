@@ -309,6 +309,9 @@ QUIZ_URL = next((l["url"] for l in LINKS if l.get("title") == "게시판"), "") 
 
 # 3-2. 학교 기사 (구글 뉴스에서 아래 낱말로 검색해 제목에 그 낱말이 들어간 기사만 보여 줌)
 NEWS_WORDS = ["울산과학고", "울산과고"]
+# 제목에 학교 이름이 통째로 없어도, 한 묶음의 낱말이 모두 들어 있으면 보여 줌
+# (예: "울산교육청, 과학고 첨단 실험시설 지역 교사에게 개방" — 울산에는 과학고가 한 곳뿐이라 우리 학교 이야기)
+NEWS_ALSO = [["울산", "과학고"]]
 NEWS_COUNT = 8             # 보여 줄 기사 수
 
 # 4. 동아리
@@ -1245,6 +1248,10 @@ def connectors():
 
 # ---------- 학교 기사 ----------
 
+def news_match(key):
+    return any(squash(w) in key for w in NEWS_WORDS) or any(all(w in key for w in g) for g in NEWS_ALSO)
+
+
 def news_items():
     hit = cache.get("news")
     if hit and time.time() - hit[0] < 1800:
@@ -1261,7 +1268,7 @@ def news_items():
                 title = title[:-len(" - " + src)].strip()
             url = (it.findtext("link") or "").strip()
             key = squash(title)
-            if not url.startswith("https://") or key in seen or not any(squash(w) in key for w in NEWS_WORDS):
+            if not url.startswith("https://") or key in seen or not news_match(key):
                 continue
             seen.add(key)
             try:
