@@ -168,6 +168,8 @@ a.row:hover .t, .links a:hover{text-decoration:underline}
 #mapbox svg.q text.cap, #mapbox svg.q text.hit, #mapbox svg.q text.mt{opacity:1}
 #mapbox text.mt{fill:#d6007f}
 #mapbox text.mt tspan.no{fill:#d6007f}
+#mapbox text.my{fill:#222}
+#mapbox svg.q text.my{opacity:1}
 .ftabs button{flex:1; max-width:90px; background:#fff; color:#333; border:1px solid #4a4138; padding:7px 0; font-size:15px; font-weight:800}
 .ftabs button[aria-selected="true"]{background:#2b2520; color:#fff}
 #mapbox{border:1px solid #d9d9d9; background:#fff; overflow:auto; -webkit-overflow-scrolling:touch}
@@ -753,7 +755,7 @@ footer a{text-decoration:underline}
     s.style.width = (ZOOMS[zoomAt] * 100) + "%";
     var here = mapHitsOn(floorNow), mRoom = {}, mRect = {}, mFac = {};
     if (MQ){ s.setAttribute("class", "q"); here.forEach(function(h){ if (h.fac) mFac[h.fac] = 1; else { mRoom[h.room] = 1; var ri = inRect(f, f.t[h.room][0], f.t[h.room][1]); if (ri >= 0) mRect[ri] = 1; } }); }
-    var hitRect = hit ? inRect(f, hit[0], hit[1]) : -1; if (hitRect >= 0) mRect[hitRect] = 2;   // 고른 방은 동그라미 대신 방 칸 전체를 진하게
+    var picked = !!(hit || hitFac), hitRect = hit ? inRect(f, hit[0], hit[1]) : -1; if (hitRect >= 0) mRect[hitRect] = 2;   // 고른 방은 동그라미 대신 방 칸 전체를 진하게
     function cross(x, y, w, h){ s.appendChild(sv("path", {d: "M" + x + " " + y + "L" + (x + w) + " " + (y + h) + "M" + (x + w) + " " + y + "L" + x + " " + (y + h), stroke: "#b9b1a8", "stroke-width": 1, fill: "none"})); }
     // 복도: 먼저 테두리 선까지 그리고, 그 위에 색만 한 번 더 칠해서 복도끼리 맞닿은 안쪽 선은 지우고 바깥 테두리만 남긴다
     (f.c || []).forEach(function(c){ s.appendChild(sv("rect", {x: c[0], y: c[1], width: c[2], height: c[3], fill: "#d6d0c8", stroke: line, "stroke-width": 2.6})); });
@@ -780,8 +782,11 @@ footer a{text-decoration:underline}
     });
     (f.wl || []).forEach(function(w){ s.appendChild(sv("path", {d: "M" + w[0] + " " + w[1] + "L" + w[2] + " " + w[3], stroke: line, "stroke-width": 1.4, "stroke-linecap": "square", fill: "none"})); });   // 따로 그은 벽 선
     (f.r || []).forEach(function(r, i){   // 찾은 방·화장실·계단을 분홍으로 덮어 칠함 (글자보다 먼저 그려서 글자가 위에 보임)
+      // 목록에서 하나를 고르면 그곳만 분홍, 같이 찾힌 나머지는 연노랑 (12/17 사용자 요청). 고르기 전엔 찾은 곳 모두 분홍
       var on = mRect[i] || (mFac[r[4]] ? (hitFac === r[4] ? 2 : 1) : 0);
-      if (on) s.appendChild(sv("rect", {x: r[0], y: r[1], width: r[2], height: r[3], fill: "#ff7cc4", "fill-opacity": on === 2 ? 0.45 : 0.3, stroke: "#d6007f", "stroke-width": on === 2 ? 3.5 : 2.2}));
+      if (on === 2) s.appendChild(sv("rect", {x: r[0], y: r[1], width: r[2], height: r[3], fill: "#ff7cc4", "fill-opacity": 0.45, stroke: "#d6007f", "stroke-width": 3.5}));
+      else if (on && picked) s.appendChild(sv("rect", {x: r[0], y: r[1], width: r[2], height: r[3], fill: "#ffe14d", "fill-opacity": 0.45, stroke: "#d9b400", "stroke-width": 1.6}));
+      else if (on) s.appendChild(sv("rect", {x: r[0], y: r[1], width: r[2], height: r[3], fill: "#ff7cc4", "fill-opacity": 0.3, stroke: "#d6007f", "stroke-width": 2.2}));
     });
     (f.l || []).forEach(function(l){   // 건물 이름표
       var tx = sv("text", {x: l[0], y: l[1] + l[2] * 0.36, "font-size": l[2], "class": "cap"}); tx.textContent = l[3]; s.appendChild(tx);
@@ -792,7 +797,7 @@ footer a{text-decoration:underline}
       var on = i === hitRoom;
       if (on && hitRect < 0) s.appendChild(sv("circle", {cx: t[0], cy: t[1], r: 34, fill: "#ffe3f3", "fill-opacity": 0.85, stroke: "#d6007f", "stroke-width": 2.5}));
       var tx = sv("text", {x: t[0], y: t[1] - (lines.length * lh + nh) / 2 + lh / 2 + fs * 0.36, "font-size": fs});
-      if (on) tx.setAttribute("class", "hit"); else if (mRoom[i]) tx.setAttribute("class", "mt");
+      if (on) tx.setAttribute("class", "hit"); else if (mRoom[i]) tx.setAttribute("class", picked ? "my" : "mt");
       lines.forEach(function(l, k){ var sp = sv("tspan", {x: t[0]}); if (k) sp.setAttribute("dy", lh); sp.textContent = l; tx.appendChild(sp); });
       if (num){ var np = sv("tspan", {x: t[0], dy: lh / 2 + nh / 2 + (nfs - fs) * 0.36, "font-size": nfs, "class": "no"}); np.textContent = num; tx.appendChild(np); }
       s.appendChild(tx);
