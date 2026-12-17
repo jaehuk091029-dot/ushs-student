@@ -128,6 +128,7 @@ a.row:hover .t, .links a:hover{text-decoration:underline}
 .srow .t{white-space:normal}
 .srow.past, .srow.past .side{color:#999}
 .srow.past:before{background:#bbb}
+.pastbtn{display:block; width:100%; background:#fff; color:#555; border:1px dashed #b5aa9c; padding:7px 0; margin:2px 0 6px; font-size:14px; font-weight:700}
 .srow.hol .t{color:#c62f24}
 .srow.past.hol .t{color:#d99a94}
 .srow.exam .t{font-weight:700}
@@ -539,7 +540,7 @@ footer a{text-decoration:underline}
     });
   }
   // ----- 학기 학사일정표: 월별 목록 + 달력 -----
-  var WD = "일월화수목금토", termMonth = "", calOpen = false;
+  var WD = "일월화수목금토", termMonth = "", calOpen = false, pastOpen = false;
   function ymd(s){ var p = s.split("-"); return new Date(Date.UTC(+p[0], +p[1] - 1, +p[2])); }
   function iso(d){ return d.toISOString().slice(0, 10); }
   function plus(d, n){ return new Date(d.getTime() + n * 86400000); }
@@ -612,13 +613,25 @@ footer a{text-decoration:underline}
     var lo = termMonth + "-01", hi = termMonth + "-31";
     var list = T.items.filter(function(x){ return x.s <= hi && x.e >= lo; });
     if (!list.length) sc.appendChild(el("div", "muted", "이 달에는 등록된 일정이 없어요."));
+    // 이번 달은 이미 끝난 일정을 '지난 활동 더보기' 뒤에 접어 둠 (12/17 요청). 다른 달은 모두 보여 줌
+    var isNow = termMonth === T.today.slice(0, 7);
+    var past = isNow ? list.filter(function(x){ return !termDday(x, T.today); }) : [];
+    if (past.length){
+      var pb = el("button", "pastbtn", pastOpen ? "지난 활동 접기" : "지난 활동 더보기 (" + past.length + ")");
+      pb.setAttribute("aria-expanded", pastOpen ? "true" : "false");
+      pb.onclick = function(){ pastOpen = !pastOpen; drawTerm(); };
+      sc.appendChild(pb);
+    }
     list.forEach(function(x){
-      var dd = termDday(x, T.today), r = row({title: x.name, side: termSpan(x) + (dd ? " · " + dd : "")});
+      var dd = termDday(x, T.today);
+      if (!dd && isNow && !pastOpen) return;
+      var r = row({title: x.name, side: termSpan(x) + (dd ? " · " + dd : "")});
       r.classList.add("srow");
       if (!dd) r.classList.add("past");
       if (kindCls(x.kind)) r.classList.add(kindCls(x.kind));
       sc.appendChild(r);
     });
+    if (past.length && past.length === list.length && !pastOpen) sc.appendChild(el("div", "muted", "이 달에 남은 일정은 없어요."));
   }
   function loadNews(){
     return getJSON("/api/news").then(function(d){
@@ -1218,7 +1231,7 @@ footer a{text-decoration:underline}
       var r = row({tag: h.kind, title: h.title, desc: h.sub, url: h.act.url});
       if (!h.act.url){ r.setAttribute("role", "button"); r.tabIndex = 0;
         r.onclick = function(){
-          if (h.act.month){ termMonth = h.act.month; drawTerm(); }
+          if (h.act.month){ termMonth = h.act.month; pastOpen = true; drawTerm(); }
           if (h.act.room != null){ mapClear(); floorNow = h.act.floor; hitRoom = h.act.room; drawMap(); go("s-map"); } else go(h.act.sec);
           box.hidden = true;
         };
