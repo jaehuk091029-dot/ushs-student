@@ -2162,7 +2162,9 @@ def handoff():
             return
         st = json.loads(push_state())
         with SEC_LOCK:
-            st["sec"] = list(SEC_LOG)[-500:]   # 보안 기록도 새 서버에 넘김 (게시판이 아직 못 가져간 기록이 재시작으로 사라지지 않게, 12/7)
+            # 보안 기록도 새 서버에 넘김 (게시판이 아직 못 가져간 기록이 재시작으로 사라지지 않게, 12/7)
+            # 게시판이 이미 가져간 기록은 넘기지 않음: 넘기면 새 서버가 새 번호를 매겨 게시판 시트에 같은 기록이 또 쌓임 (12/21)
+            st["sec"] = [e for e in SEC_LOG if e["i"] > SEC_PULLED[0]][-500:]
         text = "handoff\n" + fernet().encrypt(json.dumps(st, ensure_ascii=False).encode()).decode() + "\n"
     while time.time() < end - 1:
         try:
@@ -2894,6 +2896,8 @@ SEC_LOG = deque(maxlen=1000)
 SEC_LOCK = threading.Lock()
 SEC_RATE = {}          # IP → [이 분(分) 번호, 요청 수, 이미 적었는지]
 SEC_SEQ = [0]
+SEC_PULLED = [0]   # 게시판이 열쇠로 가져간 이 서버 기록의 마지막 번호 (재시작 때 이것보다 뒤 기록만 넘김)
+SEC_OLD = " (재시작 전 서버 기록)"
 SEC_PATH = re.compile(r"(\.env|\.git|wp-|wordpress|phpmyadmin|\.php|/admin|/config|/etc/passwd|\.\./|%2e%2e|/server-status|\.aspx?|/cgi-bin|/\.aws|/actuator|/vendor/)", re.I)
 SEC_INJ = re.compile(r"(<\s*script|javascript:|on(error|load|mouseover)\s*=|<\s*iframe|union\s+select|'\s*or\s+'?1'?\s*=\s*'?1|;\s*drop\s+table|\$\{jndi:|\{\{.*\}\}|__proto__)", re.I)
 SEC_BOT = re.compile(r"(sqlmap|nikto|nmap|masscan|zgrab|nuclei|dirbuster|gobuster|ffuf|wfuzz|acunetix|burp|headlesschrome|zap/|wpscan|feroxbuster|dirb|whatweb|wafw00f|commix|hydra|xray|dalfox|katana|jaeles|w3af|arachni|skipfish|openvas|nessus|qualys|netsparker|invicti|appscan|phantomjs|selenium|puppeteer|playwright)", re.I)
@@ -3064,7 +3068,7 @@ def sec_merge(evs):
             SEC_SEQ[0] += 1
             x = {k: str(e.get(k, ""))[:340] for k in ("t", "k", "ip", "ua", "lang", "m", "p", "d")}
             x.update(i=SEC_SEQ[0], s=INSTANCE)
-            x["d"] = (x["d"] + " (재시작 전 서버 기록)")[:360]
+            x["d"] = (x["d"].replace(SEC_OLD, "") + SEC_OLD)[:360]   # 여러 번 재시작해도 꼬리말은 한 번만
             SEC_LOG.append(x)
 
 
@@ -3176,6 +3180,8 @@ def sec_events():
         since = 0
     with SEC_LOCK:
         out = [e for e in SEC_LOG if e["i"] > since or e["s"] != request.args.get("s", "")]
+        if out and "s" in request.args:   # 게시판은 늘 s 를 붙여 부름 (s 없이 보는 건 사람이 살펴보는 것이라 표시 안 함)
+            SEC_PULLED[0] = max(SEC_PULLED[0], max(e["i"] for e in out))   # 게시판이 받아 간 곳까지 표시
     return jsonify({"s": INSTANCE, "n": SEC_SEQ[0], "ev": out[-500:]}), 200, {"Cache-Control": "no-store"}
 
 
