@@ -284,7 +284,7 @@ footer a{text-decoration:underline}
 <div class="top"><div class="wrap"><img src="/icon.png?v=2" alt=""><span class="nm"><b>__SCHOOL__</b><small>ULSAN SCIENCE HIGH SCHOOL</small></span></div></div>
 <div class="bar"><div class="wrap">
   <button class="burger" id="burger" aria-label="전체 메뉴" aria-expanded="false" aria-controls="mmenu"><i></i><i></i><i></i></button>
-  <nav><a href="#meal">급식</a><a href="#s-tt">시간표</a><a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec" target="_blank" rel="noopener">게시판</a><a href="https://pf.kakao.com/_VGtxeX/chat" target="_blank" rel="noopener">챗봇</a><a href="#s-clubs" id="navclub" class="pc">동아리</a><a href="#s-links">바로가기</a><a href="#s-sched">일정</a><a href="#s-news" class="pc">기사</a><a href="#s-map">지도</a><a href="#s-conn" class="pc">AI</a><a href="#s-more" class="pc">링크</a></nav>
+  <nav><a href="#meal">급식</a><a href="#s-tt">시간표</a><a href="https://ushs-board.ushs.workers.dev/" target="_blank" rel="noopener">게시판</a><a href="https://pf.kakao.com/_VGtxeX/chat" target="_blank" rel="noopener">챗봇</a><a href="#s-clubs" id="navclub" class="pc">동아리</a><a href="#s-links">바로가기</a><a href="#s-sched">일정</a><a href="#s-news" class="pc">기사</a><a href="#s-map">지도</a><a href="#s-conn" class="pc">AI</a><a href="#s-more" class="pc">링크</a></nav>
   <span id="clock"></span>
 </div></div>
 
@@ -301,7 +301,7 @@ footer a{text-decoration:underline}
   <button data-view="s-conn">AI 커넥터</button>
   <button data-view="s-more">링크 모음</button>
   <span class="mcap">다른 곳으로</span>
-  <a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec" target="_blank" rel="noopener">게시판</a>
+  <a href="https://ushs-board.ushs.workers.dev/" target="_blank" rel="noopener">게시판</a>
   <a href="https://pf.kakao.com/_VGtxeX/chat" target="_blank" rel="noopener">챗봇</a>
 </div></nav>
 
@@ -329,7 +329,7 @@ footer a{text-decoration:underline}
     <div id="ttbox"></div>
   </section>
   <div class="cols">
-    <section id="s-links" hidden><div class="shead"><h3>바로가기</h3><a href="https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec?go=links" target="_blank" rel="noopener">마스터 편집 ⟩</a></div><div id="links"></div><div id="linksx" hidden></div><button class="morebtn" id="linksxb" aria-expanded="false" hidden>더보기</button></section>
+    <section id="s-links" hidden><div class="shead"><h3>바로가기</h3><a href="https://ushs-board.ushs.workers.dev/?go=links" target="_blank" rel="noopener">마스터 편집 ⟩</a></div><div id="links"></div><div id="linksx" hidden></div><button class="morebtn" id="linksxb" aria-expanded="false" hidden>더보기</button></section>
     <section id="s-clubs" class="mpage" hidden><div class="shead"><h3>동아리</h3></div><button id="cbtn" class="cbtn">동아리 살펴보기</button><div id="cpanel" hidden><div class="chips" id="ccat"></div><div class="chips sub" id="csub" hidden></div><div id="clubs"></div></div></section>
     <section id="s-sched"><div class="shead"><h3><i>학사</i>일정</h3><span class="shl"><a href="/cal/edit" class="caled">고치기</a><a id="homelink" hidden target="_blank" rel="noopener">학교 홈페이지 ⟩</a></span></div><div id="sched"><div class="muted">불러오는 중…</div></div></section>
     <section id="s-news" class="mpage" hidden><div class="shead"><h3><i>학교</i> 기사</h3><a href="https://news.google.com/search?q=%EC%9A%B8%EC%82%B0%EA%B3%BC%ED%95%99%EA%B3%A0&hl=ko&gl=KR&ceid=KR:ko" target="_blank" rel="noopener">더보기 ⟩</a></div><div id="news"></div></section>

@@ -25,10 +25,8 @@ GitHub 에서 이 파일을 고치고 저장(Commit)하면 1분쯤 뒤 챗봇에
 """
 
 import base64
-import csv
 import gzip
 import hashlib
-import io
 import json
 import os
 import sys
@@ -93,7 +91,7 @@ LINKS = [
     {
         "title": "게시판",
         "desc": "동아리 홍보 게시판(포스터 올리기), 자유 게시판, 익명 게시판이에요. 학교 구글 계정(@ushs.hs.kr)으로 로그인해야 열려요. 카톡에서 안 열리면 오른쪽 위 메뉴에서 '다른 브라우저로 열기'를 눌러 보세요.",
-        "url": "https://script.google.com/a/macros/ushs.hs.kr/s/AKfycby2gOXvtxIrsN8IEo8oOp2D0up47iO7iImfhoiqHPYY-iCouFVPZY330BDXmFn_7t0A/exec",
+        "url": "https://ushs-board.ushs.workers.dev/",
         "button": "게시판 열기",
         "keywords": ["게시판", "자유게시판", "자유 게시판", "홍보 게시판", "포스터", "글쓰기", "익명", "고민"],
     },
@@ -138,12 +136,11 @@ LINKS = [
 ]
 
 # 3-0. 게시판에서 고치는 바로가기
-#    게시판의 "관리 → 바로가기 링크"에서 마스터가 고친 목록이 아래 구글 시트에 저장되고,
-#    서버는 2분마다 그 시트를 읽어서 위 LINKS 대신 씀 (앱의 바로가기와 챗봇 둘 다).
-#    시트를 읽지 못하면 위 LINKS 를 그대로 씀. "" 로 비워 두면 이 기능이 꺼지고 늘 위 LINKS 를 씀.
-#    시트 주소 https://docs.google.com/spreadsheets/d/○○○/edit 에서 ○○○ 부분을 적음
-LINKS_SHEET = "1FXkwuFeoYGneGNeMJ6dtLyRA_tHRo4f-58P4J0JhOos"
-LINKS_TTL = 120            # 시트를 다시 읽는 간격(초)
+#    게시판의 "관리 → 바로가기 링크"에서 마스터가 고친 목록을 게시판 서버(/links.json)가 내어 주고,
+#    서버는 2분마다 그것을 읽어서 위 LINKS 대신 씀 (앱의 바로가기와 챗봇 둘 다).
+#    읽지 못하면 위 LINKS 를 그대로 씀. "" 로 비워 두면 이 기능이 꺼지고 늘 위 LINKS 를 씀.
+LINKS_FROM = "https://ushs-board.ushs.workers.dev/links.json"
+LINKS_TTL = 120            # 목록을 다시 읽는 간격(초)
 
 # 3-1. 링크 모음 (앱 맨 아래 "링크 모음"과 챗봇 "링크 모음"에 나옴)
 #    group 이 같은 것끼리 묶여 나옴. 한 줄 추가하면 바로 늘어남. "학교 홈페이지"는 나이스에서 자동으로 찾아 넣음
@@ -599,12 +596,15 @@ def quick(label, text=None):
     return {"label": str(label)[:14], "action": "message", "messageText": text or label}
 
 
-def read_sheet_links():
-    # 게시판에서 마스터가 고친 바로가기 목록을 구글 시트(링크가 있으면 누구나 보기)에서 읽어 옴
-    r = requests.get("https://docs.google.com/spreadsheets/d/" + LINKS_SHEET + "/export", params={"format": "csv"}, timeout=2.5)
+def read_board_links():
+    # 게시판에서 마스터가 고친 바로가기 목록을 게시판 서버에서 읽어 옴 (로그인 없이 볼 수 있는 주소)
+    r = requests.get(LINKS_FROM, timeout=2.5)
     r.raise_for_status()
+    rows = r.json()
     out, seen = [], set()
-    for row in csv.DictReader(io.StringIO(r.content.decode("utf-8-sig"))):
+    for row in rows if isinstance(rows, list) else []:
+        if not isinstance(row, dict):
+            continue
         def get(k, n):
             return " ".join(str(row.get(k) or "").split())[:n]
         title, url = get("title", 40), get("url", 600)
@@ -619,15 +619,15 @@ def read_sheet_links():
         if len(out) >= 30:
             break
     if not out:
-        raise ValueError("시트에서 바로가기를 찾지 못함")   # 시트가 공개되어 있지 않으면 로그인 화면이 와서 여기로 옴
+        raise ValueError("게시판에서 바로가기를 찾지 못함")
     return out
 
 
 def refresh_links():
     try:
-        cache["links"] = (time.time(), read_sheet_links())
+        cache["links"] = (time.time(), read_board_links())
     except Exception as e:
-        print("[오류] 바로가기 시트", repr(e))
+        print("[오류] 바로가기 목록", repr(e))
         old = cache.get("links")
         # 30초 뒤에 다시 읽어 봄. 그동안은 전에 읽어 둔 목록을, 그것도 없으면 위 LINKS 를 씀
         cache["links"] = (time.time() - LINKS_TTL + 30, old[1] if old else None)
@@ -637,7 +637,7 @@ def refresh_links():
 
 def live_links():
     links = LINKS
-    if LINKS_SHEET:
+    if LINKS_FROM:
         hit = cache.get("links")
         if not hit:
             if getattr(NEIS_CACHE_ONLY, "on", False):
@@ -2610,6 +2610,22 @@ def quiz_test():
     return jsonify({"ok": ok})
 
 
+BOARD_PUSH_HASH = "81dcffcf5ff7ad13026483838b0e732026b5250e747e994be33bb52704ed017c"   # 게시판 서버만 아는 열쇠의 지문 (열쇠는 적지 않음)
+
+
+def from_board():
+    # 알림을 보내라고 부른 곳이 정말 게시판 서버인지 (열쇠를 X-Push-Key 머리말로 보냄)
+    k = request.headers.get("X-Push-Key") or ""
+    return bool(k) and hmac.compare_digest(hashlib.sha256(k.encode()).hexdigest(), BOARD_PUSH_HASH)
+
+
+@app.before_request
+def board_only():
+    # 게시판 서버만 부르는 알림 주소는 열쇠가 맞아야 열림
+    if request.path in ("/api/quiz/push", "/api/quiz/ping", "/api/study/push") and not from_board():
+        return jsonify({"ok": False}), 403
+
+
 @app.route("/api/quiz/ping", methods=["POST"])
 def quiz_ping():
     # 울곽 퀴즈의 '시험 알림 보내기'(게시판 서버가 부름): 그 번호로 이은 기기 모두에
@@ -2850,7 +2866,7 @@ def status():
     key = "등록됨" if NEIS_KEY else "없음(조회 개수 제한)"
     n = len(live_links())
     hit = cache.get("links")
-    src = "게시판에서 고친 목록" if (LINKS_SHEET and hit and hit[1]) else "기본 목록"
+    src = "게시판에서 고친 목록" if (LINKS_FROM and hit and hit[1]) else "기본 목록"
     return (f"{SCHOOL_NAME} 서버 작동 중\n학교코드: {code}\n나이스 인증키: {key}\n바로가기: {src} {n}개\n"
             "앱: /\n챗봇 미리보기: /test?q=내일 급식\n카카오 스킬 URL 끝: /skill"), 200, {"Content-Type": "text/plain; charset=utf-8"}
 
@@ -3080,7 +3096,7 @@ def sec_watch():
             return None   # 우리 작업 (기록·요청 수 세기 모두 안 함)
         if path.startswith(SEC_SKIP):
             # 서버끼리 부르는 주소: 요청 수는 세지 않지만, 게시판만 부르는 알림 주소를 다른 곳(브라우저·curl 등)에서 부르면 적어 둔다
-            if path in ("/api/quiz/push", "/api/quiz/ping", "/api/study/push") and "Google-Apps-Script" not in (request.headers.get("User-Agent") or ""):
+            if path in ("/api/quiz/push", "/api/quiz/ping", "/api/study/push") and not from_board():
                 sec_note("forge", "게시판 서버만 부르는 알림 주소를 다른 곳에서 부름")
             return None
         full = request.full_path or ""
@@ -3206,6 +3222,6 @@ if __name__ == "__main__":
             signal.signal(signal.SIGTERM, bye)
         except Exception:
             pass
-    if LINKS_SHEET:
+    if LINKS_FROM:
         threading.Thread(target=live_links, daemon=True).start()   # 바로가기 목록을 미리 읽어 둠
     app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 5000)), debug=False, threaded=True)
