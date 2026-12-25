@@ -302,7 +302,8 @@ PUSH_BACKUP_URL = "https://raw.githubusercontent.com/jaehuk091029-dot/ushs-stude
 #      am 아침 7시(그날 아직 안 한 사람), pm 저녁 6시 30분·nt 밤 11시(그때까지도 안 한 사람). 숫자는 (보내기 시작, 이때까지만 받음) 하루의 몇 분째.
 #      게시판 Code.gs 의 QUIZ_PUSH_SLOTS 와 맞출 것. 알림 글은 아래 quiz_text() 에서 고침
 QUIZ_SLOTS = {"am": (7 * 60, 9 * 60), "pm": (18 * 60 + 30, 20 * 60 + 30), "nt": (23 * 60, 24 * 60)}
-QUIZ_URL = next((l["url"] for l in LINKS if l.get("title") == "게시판"), "") + "?app=quiz"   # 알림을 누르면 열리는 울곽 퀴즈
+BOARD_URL = next((l["url"] for l in LINKS if l.get("title") == "게시판"), "")
+QUIZ_URL = BOARD_URL + "quiz"   # 알림을 누르면 열리는 울곽 퀴즈. 설치한 앱의 범위(/quiz)와 같아야 앱으로 열림 ("/?app=quiz" 는 범위 밖이라 크롬으로 열림)
 
 # 3-2. 학교 기사 (구글 뉴스에서 아래 낱말로 검색해 제목에 그 낱말이 들어간 기사만 보여 줌)
 NEWS_WORDS = ["울산과학고", "울산과고"]
@@ -1989,7 +1990,7 @@ def merge_blob(text, source=""):
         for s in data.get("quiz", []):   # 울곽 퀴즈 알림. 지금 서버에 있는 것(새로 이은 번호)이 보관된 것보다 앞섬
             pid = str(s.get("p") or "")
             if valid_sub(s) and QUIZ_ID.match(pid) and len(QSUBS) < 3000 and not is_gone(s["endpoint"], s.get("t")):
-                QSUBS.setdefault(s["endpoint"], quiz_rec(s, pid, s.get("t")))
+                QSUBS.setdefault(s["endpoint"], quiz_rec(s, pid, s.get("t"), s.get("a")))
         if source:
             BACKUP.update(ok=True, at=datetime.now(KST).strftime("%m-%d %H:%M:%S"))
             BACKUP["from"] = source
@@ -2374,9 +2375,11 @@ RESTORED = threading.Event()   # 서버가 켜진 뒤 보관된 구독을 다 �
 KEEPER = {}                    # 일꾼(push_keeper)이 돌고 있는지
 
 
-def quiz_rec(s, pid, t=None):
+def quiz_rec(s, pid, t=None, app=False):
     r = clean_sub(s)
     r["p"] = pid
+    if app:   # 울곽 퀴즈 앱 안에서 바로 이은 기기 (누르면 앱으로 열림). 없으면 예전 /quiz/ 페이지에서 이은 기기
+        r["a"] = 1
     r["t"] = int(t or time.time())
     return r
 
@@ -2560,6 +2563,10 @@ def quiz_subscribe():
     if not push_on() or not QUIZ_ID.match(pid) or not valid_sub(s):
         return jsonify({"ok": False}), 400
     ep = s["endpoint"]
+    quiz_wait()
+    if any(r.get("a") for r in quiz_devices(pid)):   # 퀴즈 앱에서 이미 이음 → 예전 방식으로는 다시 잇지 않음 (같은 알림이 두 번 오지 않게)
+        forget(ep, QSUBS)
+        return jsonify({"ok": True, "moved": True})
     with PUSH_LOCK:
         old = QSUBS.get(ep)
         if not old and len(QSUBS) >= 3000:
@@ -2572,8 +2579,45 @@ def quiz_subscribe():
         revived = GONE.pop(ep_id(ep), None) is not None   # 끝난 주소로 적혀 있었는데 휴대폰이 다시 이음 → 다시 살아 있는 것으로
         rec = QSUBS[ep] = quiz_rec(s, pid, old.get("t") if same and not revived else None)
     if d.get("hello") and not same:   # 방금 이은 휴대폰에는 잘 이어졌는지 바로 알 수 있게 한 번 보내 줌
-        hello = quiz_payload("듀공이랑 친구 됐어요! 🎉", "내일 아침 7시에 만나요. 그날 퀴즈를 안 하면 저녁 6시 30분과 밤 11시에 듀공이 (조금 드라마틱하게) 다시 찾아와요.", "uq-hello", "happy")
-        threading.Thread(target=send_push, args=(rec, hello, QSUBS), daemon=True).start()
+        threading.Thread(target=send_push, args=(rec, quiz_hello(), QSUBS), daemon=True).start()
+    return jsonify({"ok": True, "n": len(quiz_devices(pid))})
+
+
+def quiz_hello():
+    return quiz_payload("듀공이랑 친구 됐어요! 🎉", "내일 아침 7시에 만나요. 그날 퀴즈를 안 하면 저녁 6시 30분과 밤 11시에 듀공이 (조금 드라마틱하게) 다시 찾아와요.", "uq-hello", "happy")
+
+
+QUIZ_DEVS = 8    # 한 사람이 이을 수 있는 기기 수 (넘으면 가장 오래된 것부터 지움)
+
+
+@app.route("/api/quiz/link", methods=["POST"])
+def quiz_link():
+    # 울곽 퀴즈 앱 안에서 알림을 켬(게시판 서버가 부름, board_only). 알림을 받는 서비스 워커가 퀴즈와 같은 주소에 있어야 눌렀을 때 설치한 앱으로 열림.
+    # {"p": 번호} → 구독에 쓸 공개 열쇠, {"p": 번호, "sub": 구독, "hello": 1} → 그 기기를 이음
+    d = request.get_json(silent=True) or {}
+    pid, s = str(d.get("p") or ""), d.get("sub")
+    if not push_on() or not QUIZ_ID.match(pid):
+        return jsonify({"ok": False}), 400
+    if not s:
+        return jsonify({"ok": True, "key": vapid_keys()[1]})
+    if not isinstance(s, dict) or not valid_sub(s):
+        return jsonify({"ok": False, "why": unknown_service(s) if isinstance(s, dict) else ""}), 400
+    quiz_wait()
+    ep = s["endpoint"]
+    with PUSH_LOCK:
+        old = QSUBS.get(ep)
+        if not old and len(QSUBS) >= 3000:
+            return jsonify({"ok": False}), 400
+        GONE.pop(ep_id(ep), None)
+        same = bool(old and old.get("p") == pid)
+        rec = QSUBS[ep] = quiz_rec(s, pid, old.get("t") if same else None, True)
+        mine = sorted((r for r in quiz_devices(pid) if r is not rec), key=lambda r: num(r.get("t")), reverse=True)
+        keep = [r for r in mine if r.get("a")][:QUIZ_DEVS - 1]
+        for r in mine:   # 예전 페이지에서 이은 것은 지움: 같은 휴대폰에 알림이 두 번 오지 않게
+            if r not in keep:
+                forget(r["endpoint"], QSUBS)
+    if d.get("hello") and not same:
+        threading.Thread(target=send_push, args=(rec, quiz_hello(), QSUBS), daemon=True).start()
     return jsonify({"ok": True, "n": len(quiz_devices(pid))})
 
 
@@ -2590,8 +2634,9 @@ def quiz_unsubscribe():
 def quiz_status():
     # 퀴즈 화면(다른 주소)에서도 물을 수 있게 열어 둠. 그 번호로 이은 기기 수만 알려 줌
     pid = request.args.get("p", "")
-    n = len(quiz_devices(pid)) if QUIZ_ID.match(pid) else 0
-    resp = jsonify({"ok": push_on(), "n": n})
+    quiz_wait()
+    devs = quiz_devices(pid) if QUIZ_ID.match(pid) else []
+    resp = jsonify({"ok": push_on(), "n": len(devs), "a": sum(1 for r in devs if r.get("a"))})   # a = 퀴즈 앱 안에서 이은 기기
     resp.headers["Access-Control-Allow-Origin"] = "*"
     resp.headers["Cache-Control"] = "no-store"
     return resp
@@ -2622,7 +2667,7 @@ def from_board():
 @app.before_request
 def board_only():
     # 게시판 서버만 부르는 알림 주소는 열쇠가 맞아야 열림
-    if request.path in ("/api/quiz/push", "/api/quiz/ping", "/api/study/push") and not from_board():
+    if request.path in ("/api/quiz/push", "/api/quiz/ping", "/api/quiz/link", "/api/study/push") and not from_board():
         return jsonify({"ok": False}), 403
 
 
@@ -2696,7 +2741,7 @@ def quiz_push():
 # ---------- 울곽 공부 알림 (12/8) ----------
 # 울곽 공부(게시판 주소 + ?app=study)의 계획·일정·공부 알림. 울곽 퀴즈와 같은 번호·같은 구독(QSUBS)을 씀 → 휴대폰을 따로 이을 필요 없음.
 # 언제·누구에게 보낼지는 게시판(StudyApp.js 의 studyTick_)이 정하고, 이 서버는 글을 만들어 보내기만 함. 글은 study_text() 에서 고침
-STUDY_URL = QUIZ_URL.replace("?app=quiz", "?app=study")
+STUDY_URL = BOARD_URL + "?app=study"
 STUDY_KIND = {"exam": "시험", "perf": "수행평가", "hw": "과제", "etc": "일정"}
 SSENT = {}       # "날짜-번호-알림 이름" -> True (같은 알림을 두 번 보내지 않기 위함)
 
@@ -2927,7 +2972,7 @@ SEC_SELF_HASH = "3ddeeb213fdbaba750e6ee18b36e8c6b80919acdc02c1c696d2e1de14e50c6b
 # 브라우저가 아닌 프로그램(스크립트·명령줄). 앱은 브라우저로만 쓰므로 이런 이름이면 누가 직접 요청을 만들어 보내는 것
 SEC_SCRIPT = re.compile(r"^(curl|wget|python-requests|python-urllib|python-httpx|aiohttp|httpx|go-http-client|node-fetch|axios|undici|okhttp|java/|apache-httpclient|libwww-perl|scrapy|powershell|winhttp|postmanruntime|insomnia|httpie|rest-client|ruby|guzzle|php)", re.I)
 SEC_TRAP = "/internal-export/"   # robots.txt 에만 적어 둔 가짜 숨은 주소. 사람·앱은 절대 안 가고, 스캐너·AI 도구가 robots.txt 를 읽고 찾아온다
-SEC_SKIP = ("/cron/", "/api/push/blob", "/api/push/restore", "/api/quiz/push", "/api/quiz/ping", "/api/study/push", "/skill", "/sec/events")   # 서버끼리 부르는 주소는 요청 수를 세지 않음
+SEC_SKIP = ("/cron/", "/api/push/blob", "/api/push/restore", "/api/quiz/push", "/api/quiz/ping", "/api/quiz/link", "/api/study/push", "/skill", "/sec/events")   # 서버끼리 부르는 주소는 요청 수를 세지 않음
 
 
 def sec_ip():
@@ -3096,7 +3141,7 @@ def sec_watch():
             return None   # 우리 작업 (기록·요청 수 세기 모두 안 함)
         if path.startswith(SEC_SKIP):
             # 서버끼리 부르는 주소: 요청 수는 세지 않지만, 게시판만 부르는 알림 주소를 다른 곳(브라우저·curl 등)에서 부르면 적어 둔다
-            if path in ("/api/quiz/push", "/api/quiz/ping", "/api/study/push") and not from_board():
+            if path in ("/api/quiz/push", "/api/quiz/ping", "/api/quiz/link", "/api/study/push") and not from_board():
                 sec_note("forge", "게시판 서버만 부르는 알림 주소를 다른 곳에서 부름")
             return None
         full = request.full_path or ""

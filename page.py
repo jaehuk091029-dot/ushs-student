@@ -1513,6 +1513,12 @@ footer{padding:18px 16px 28px; font-size:12.5px; color:#777}
   var ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
   var inapp = /KAKAOTALK|NAVER\(|Instagram|FBAN|FBAV|Line\/|DaumApps|everytimeApp|; wv\)/i.test(ua);
   var standalone = navigator.standalone === true || (window.matchMedia && matchMedia("(display-mode: standalone)").matches);
+  // 울곽 퀴즈 앱 안에서 이미 알림을 켠 사람: 여기서 받던 것은 끈다 (두 번 오지 않게)
+  function moved(sub){
+    sub.unsubscribe().catch(function(){});
+    ["on", "test", "off"].forEach(function(id){ $(id).hidden = true; });
+    say("이제 울곽 퀴즈 앱에서 바로 알림을 받아요. 이 페이지에서는 할 일이 없어요.", "ok");
+  }
   function start(){
     if (!PID){ say("울곽 퀴즈의 '내 기록 → 휴대폰 알림'에서 '휴대폰 연결하기'를 눌러 이 페이지를 열어 주세요.", "warn"); return; }
     var here = location.host + location.pathname + location.search;
@@ -1540,7 +1546,7 @@ footer{padding:18px 16px 28px; font-size:12.5px; color:#777}
       pushKey = k.key;
       return navigator.serviceWorker.register("/quiz/sw.js", {scope: "/quiz/"}).then(function(r){ reg = r; return r.pushManager.getSubscription(); }).then(function(sub){
         // 이미 이어 둔 휴대폰: 서버가 다시 켜졌어도 살아 있도록 다시 알려 준다(번호가 바뀌었으면 새 번호로)
-        if (sub) return keep(sub).then(function(r){ ui(r && r.ok ? sub : null); }, function(){ ui(sub); });
+        if (sub) return keep(sub).then(function(r){ if (r && r.moved) return moved(sub); ui(r && r.ok ? sub : null); }, function(){ ui(sub); });
         var blocked = Notification.permission === "denied";
         ui(null, blocked ? "이 사이트의 알림이 차단되어 있어요. 주소창 왼쪽 자물쇠 → 권한 → 알림을 '허용'으로 바꾼 뒤 아래 단추를 눌러 주세요." : null, blocked ? "warn" : "");
       });
@@ -1553,6 +1559,7 @@ footer{padding:18px 16px 28px; font-size:12.5px; color:#777}
       if (p !== "granted"){ ui(null, "알림이 허용되지 않았어요. 주소창 왼쪽 자물쇠 → 권한 → 알림을 '허용'으로 바꾼 뒤 다시 눌러 주세요.", "warn"); return; }
       return reg.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: b64u(pushKey)}).then(function(s){
         return keep(s, true).then(function(r){
+          if (r && r.moved) return moved(s);
           var ok = !!(r && r.ok);
           ui(ok ? s : null, ok ? "알림을 켰어요! 확인 알림이 곧 도착해요. 내일 아침 7시에 만나요 🦉" : "알림 등록에 실패했어요. 잠시 뒤 다시 눌러 주세요.", ok ? "ok" : "warn");
         });
