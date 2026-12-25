@@ -509,6 +509,7 @@ footer a{text-decoration:underline}
         label(); mo.appendChild(mb);
       });
       $("s-more").hidden = !order.length;
+      if (order.length) moreHash();
       var cn = $("conn"); cn.textContent = "";
       (d.connectors || []).forEach(function(c){
         var box = el("div", "conn");
@@ -862,6 +863,14 @@ footer a{text-decoration:underline}
     setTimeout(function(){ go("s-map"); }, 1200);   // 위쪽 급식·일정이 늦게 채워져 자리가 밀리면 한 번 더 맞춤
   }
   addEventListener("hashchange", function(){ if (MAP.length) roomHash(); });
+  // 챗봇의 '링크 더 보기'(/#s-more)로 오면 링크 모음을 펼치고 그 자리로 감. 처음 한 번만 (앱을 다시 볼 때마다 loadInfo 가 돌므로)
+  var MOREGO = false;
+  function moreHash(){
+    if (MOREGO || location.hash !== "#s-more") return;
+    MOREGO = true;
+    setTimeout(function(){ go("s-more"); }, 60);
+    setTimeout(function(){ go("s-more"); }, 1200);   // 위쪽 급식·일정이 늦게 채워져 자리가 밀리면 한 번 더 맞춤
+  }
 
   // ----- 급식 알림 -----
   // 이 기기의 구독을 열 때마다 서버에 다시 알려 줌(서버가 다시 켜져도 살아 있게). 서버가 '끝난 주소'라고 답하면

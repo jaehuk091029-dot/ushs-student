@@ -627,7 +627,7 @@ def josa(word, with_final, without):
     last = re.sub(r"\([^()]*\)$", "", word)[-1:]
     if "가" <= last <= "힣":
         return with_final if (ord(last) - ord("가")) % 28 else without
-    return with_final if last in "013678LMNR" else without
+    return with_final if last in "013678LMNRb" else without
 
 
 def quick(label, text=None):
@@ -746,19 +746,17 @@ BLOCKS = {
 
 ASK_PLACE = re.compile(r"어디|위치|몇층|가는길|찾아가")
 NOT_PLACE = re.compile(r"알리미|선생|교직원|교사위치|쌤|신청|예약|동아리|사이트|링크")
-ASK_SCHOOL_DAY = re.compile(r"학교안?(가[?!]*$|가나|가요|가냐|가야|가는날|쉬)|등교")
+ASK_SCHOOL_DAY = re.compile(r"학교안?(가[?!]*$|가나|가요|가냐|가야|가는날|쉬)|등교(?!시간)")
 ASK_MEAL = re.compile(r"급식|식단|밥|조식|중식|석식|아침|점심|저녁|다음끼니|뭐나와|뭐나오|뭐먹|메뉴뭐|(오늘|내일|모레|요일|\d일)의?메뉴")
-ASK_CONTACT = re.compile(r"전화|연락처|팩스|학교주소")
+ASK_CONTACT = re.compile(r"전화|연락처|팩스|학교주소|학교(에|로)?(가는길|찾아가)")
 
 
 def find_more(low):
-    # 링크 모음에서 학생 말에 맞는 링크 찾기. 이름이 똑같은 것 → 검색어(keywords)가 든 것(가장 긴 낱말) 순서
+    # 링크 모음에서 학생 말에 검색어(keywords)가 든 링크 찾기 (여럿이면 가장 긴 낱말)
     best, size = "", 0
     for m in MORE_LINKS:
         if not m.get("url"):
             continue
-        if squash(m["title"]).lower() == low:
-            return m["title"]
         for w in m.get("keywords", []):
             w = squash(w).lower()
             if w in low and len(w) > size:
@@ -795,6 +793,9 @@ def by_words(utter):
         return "schoolday"
     if ASK_PLACE.search(u) and not NOT_PLACE.search(u) and (find_rooms(low) or "화장실" in u):
         return "place"
+    exact = next((m["title"] for m in MORE_LINKS if m.get("url") and squash(m["title"]).lower() == low), "")
+    if exact:   # "게시판 게임"처럼 이름을 그대로 말하면 '게시판'보다 먼저
+        return "link:" + exact
     for l in live_links():
         words = [l["title"]] + l.get("keywords", [])
         if any(squash(w) in u for w in words):
@@ -1096,16 +1097,25 @@ def sched_items(start, end):
     """start~end 의 일정 [{"s": date, "e": date, "name", "kind"}].
     학기 학사일정표(앱과 같은 것, /cal/edit 에서 고친 것 포함)가 있는 달은 그것을, 없는 달은 나이스 학사일정을 씀"""
     ti = term_info()
+    out = []
     if ti and ti["months"][0] <= start.strftime("%Y-%m") <= ti["months"][-1]:
-        out = []
         for x in ti["items"]:
             s, e = datetime.strptime(x["s"], "%Y-%m-%d").date(), datetime.strptime(x["e"], "%Y-%m-%d").date()
             if s <= end and e >= start:
                 out.append({"s": s, "e": e, "name": x["name"], "kind": x["kind"]})
-        return out
-    out, seen = [], set()
-    for r in sorted(neis("SchoolSchedule", {"AA_FROM_YMD": start.strftime("%Y%m%d"), "AA_TO_YMD": end.strftime("%Y%m%d")}),
-                    key=lambda r: r.get("AA_YMD", "")):
+        y, m = (int(v) for v in ti["months"][-1].split("-"))
+        after = datetime(y + (m == 12), m % 12 + 1, 1).date()
+        if end < after:
+            return out
+        start = after   # 학기표가 끝난 뒤의 날은 나이스에서 이어서 찾음 (2월에 새 학기 일정을 물을 때)
+    try:
+        rows = neis("SchoolSchedule", {"AA_FROM_YMD": start.strftime("%Y%m%d"), "AA_TO_YMD": end.strftime("%Y%m%d")})
+    except Exception:
+        if not out:
+            raise
+        rows = []   # 나이스가 안 되면 학기표에 있는 것만이라도 보여 줌
+    seen = set()
+    for r in sorted(rows, key=lambda r: r.get("AA_YMD", "")):
         name = (r.get("EVENT_NM") or "").strip()
         key = str(r.get("AA_YMD", ""))[:8] + name
         if not name or "토요휴업일" in name or key in seen:
@@ -1127,7 +1137,9 @@ def on_vacation(day):
     # 종업식 다음 날부터 개학 전날까지면 True. 학기 학사일정표에 적힌 것만 보고 판단함
     last = None
     ti = term_info()
-    for x in ti["items"] if ti else []:
+    if not ti or day.strftime("%Y-%m") > ti["months"][-1]:
+        return False   # 일정표가 끝난 뒤의 날은 알 수 없음
+    for x in ti["items"]:
         if x["s"] <= day.isoformat() and re.search(r"개학|종업식|방학식", x["name"]):
             last = x
     return bool(last and last["s"] < day.isoformat() and "개학" not in last["name"])
@@ -1150,7 +1162,7 @@ def when_is(topic):
         lines = [sched_line(x) + "  · " + ("진행 중" if x["s"] < t else dday(x["s"])) for x in ahead[:12]]
         return reply([simple_text("📅 다가오는 " + name + " 일정\n\n" + "\n".join(lines))], sched_quick())
     past = pick(sched_items(t - timedelta(days=100), t - timedelta(days=1)))
-    text = "📅 학사일정표에 남아 있는 " + name + " 일정이 없어요."
+    text = "📅 지금 올라온 학사일정에는 남은 " + name + " 일정이 없어요."
     if past:
         text += "\n\n가장 최근 일정\n" + "\n".join(sched_line(x) for x in past[-4:])
     return reply([simple_text(text)], sched_quick())
@@ -1556,7 +1568,7 @@ def contact():
     lines = [n + ": " + v for n, v in (("전화", get("ORG_TELNO")), ("팩스", get("ORG_FAXNO")), ("주소", (get("ORG_RDNMA") + " " + get("ORG_RDNDA")).strip())) if v]
     if not lines:
         return reply([simple_text("학교 연락처를 불러오지 못했어요. 잠시 뒤 다시 물어봐 주세요.")])
-    return reply([{"textCard": card(SCHOOL_NAME, "\n".join(lines) + "\n\n나이스에 등록된 학교 정보예요.", [link_button("학교 홈페이지", get("HMPG_ADRES") or APP_URL)])}])
+    return reply([{"textCard": card(SCHOOL_NAME, "\n".join(lines) + "\n\n나이스에 등록된 학교 대표 연락처예요.", [link_button("학교 홈페이지", get("HMPG_ADRES") or APP_URL)])}])
 
 
 # ---------- 학교 지도 ----------
@@ -1614,6 +1626,8 @@ def find_rooms(low):
     # "생물실 위치"처럼 자리를 묻는 말에서 교실 찾기. 이름이 똑같은 것이 있으면 그것만, 없으면 그 말이 든 교실 모두
     w = re.sub(r"어디에?(있어|있나|있음|있냐|야|임|지|에요|예요|인가요)?요?|위치|몇층(이야|에있어|임)?|가는길|찾아가\S*|알려줘|지도|은$|는$|이$|가$|[?!.~]", "", low)
     w = re.sub(r"(은|는|이|가)$", "", w) if len(w) > 2 else w
+    if w in ("학교", "우리학교", "울산과학고", "울산과학고등학교"):
+        return []   # 학교 자체의 자리를 묻는 말. "학교"가 든 교실(수학교사연구실 등)을 보여 주지 않음
     w = ROOM_ALIAS.get(w, w)
     if w in ROOMS:
         return [w]
@@ -3296,10 +3310,13 @@ def status():
             "앱: /\n챗봇 미리보기: /test?q=내일 급식\n카카오 스킬 URL 끝: /skill"), 200, {"Content-Type": "text/plain; charset=utf-8"}
 
 
+UTTER_MAX = 200   # 학생 말은 앞의 200자만 봄 (아주 긴 글로 서버를 느리게 하지 못하게)
+
+
 @app.route("/skill", methods=["POST"])
 def skill():
     data = request.get_json(silent=True) or {}
-    utter = (data.get("userRequest", {}).get("utterance") or "").strip()
+    utter = (data.get("userRequest", {}).get("utterance") or "").strip()[:UTTER_MAX]
     block = (data.get("intent") or {}).get("name", "")
     user = ((data.get("userRequest") or {}).get("user") or {}).get("id", "")
     try:
@@ -3313,7 +3330,7 @@ def skill():
 
 @app.route("/test", methods=["GET"])
 def test():
-    q = request.args.get("q", "")
+    q = request.args.get("q", "")[:UTTER_MAX]
     b = request.args.get("block", "")
     try:
         # 보안(12/16): 아무나 /test?u=... 로 남의 '고른 반' 기억을 바꾸거나 5000칸을 채우지 못하게, u 는 우리 작업 표시가 있을 때만
