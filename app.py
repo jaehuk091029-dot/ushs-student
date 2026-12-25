@@ -25,6 +25,7 @@ GitHub 에서 이 파일을 고치고 저장(Commit)하면 1분쯤 뒤 챗봇에
 """
 
 import base64
+import difflib
 import gzip
 import hashlib
 import json
@@ -34,6 +35,7 @@ import signal
 import threading
 import re
 import time
+import unicodedata
 import zlib
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
@@ -146,7 +148,28 @@ LINKS_TTL = 120            # 목록을 다시 읽는 간격(초)
 #    group 이 같은 것끼리 묶여 나옴. 한 줄 추가하면 바로 늘어남. "학교 홈페이지"는 나이스에서 자동으로 찾아 넣음
 #    sub 를 적으면 그 묶음 안에서 다시 작은 갈래(과목, 기능)로 나뉨. 갈래마다 앞쪽 몇 개만 먼저 보이고
 #    나머지는 "더 알아보기"를 눌러야 나오므로, 많이 쓰는 것을 앞에 둘 것
+#    "우리 학교 앱" 은 챗봇에서 "학교 앱"이라고 하면 카드로 나오고, keywords 가 학생 말에 들어 있으면 그 앱 카드가 바로 나감
+#    (여러 앱의 낱말이 함께 들어 있으면 가장 긴 낱말을 따름. 카드 여러 장으로 나갈 때 desc 는 128자까지만 보임)
+APPS_GROUP = "우리 학교 앱"
 MORE_LINKS = [
+    {"group": APPS_GROUP, "title": "울곽 퀴즈", "url": "https://ushs-board.ushs.workers.dev/quiz", "button": "퀴즈 풀기",
+     "desc": "원소 기호, 분자, 파이썬 같은 것을 짧은 문제로 익히는 앱이에요. 휴대폰에 설치할 수 있어요. 학교 구글 계정으로 로그인해요.",
+     "keywords": ["퀴즈", "듀공", "원소기호"]},
+    {"group": APPS_GROUP, "title": "울곽 주식 체험", "url": "https://ushs-board.ushs.workers.dev/?app=stock", "button": "주식 체험하기",
+     "desc": "가상의 돈으로 주식과 은행을 연습하는 모의 투자 앱이에요. 진짜 돈은 쓰지 않아요. 학교 구글 계정으로 로그인해요.",
+     "keywords": ["주식", "모의투자", "투자", "은행", "증권", "코스피"]},
+    {"group": APPS_GROUP, "title": "울곽 코드", "url": "https://ushs-code.web.app/", "button": "코드 풀기",
+     "desc": "파이썬 문제를 풀면 바로 채점하고 해설을 보여 주는 사이트예요. 연습장도 있어요. 학교 구글 계정으로 로그인해요.",
+     "keywords": ["울곽코드", "파이썬", "코딩", "채점", "프로그래밍", "python"]},
+    {"group": APPS_GROUP, "title": "3D 농장", "url": "https://ushs-board.ushs.workers.dev/board", "button": "게시판 열기",
+     "desc": "낚시와 곤충 잡기, 꾸미기를 하는 3D 농장이에요. 게시판에 로그인한 뒤 메뉴에서 '내 농장'을 누르면 들어가요.",
+     "keywords": ["농장", "3d농장", "낚시"]},
+    {"group": APPS_GROUP, "title": "게시판 게임", "url": "https://ushs-board.ushs.workers.dev/board", "button": "게시판 열기",
+     "desc": "게시판 안에서 하는 여러 가지 게임이에요. 게시판에 로그인한 뒤 메뉴에서 '게임'을 눌러 주세요.",
+     "keywords": ["게임", "심심"]},
+    {"group": APPS_GROUP, "title": "3D 학교", "url": "https://ushs-student.onrender.com/3d", "button": "3D로 보기",
+     "desc": "우리 학교를 3D로 둘러보는 화면이에요. 건물을 누르면 그 안의 교실이 나와요. 로그인은 필요 없어요.",
+     "keywords": ["3d", "3디", "삼디", "입체"]},
     {"group": "AI", "sub": "대화·질문", "title": "베이즈 AI (BAZE)", "url": "https://baze.co/"},
     {"group": "AI", "sub": "대화·질문", "title": "ChatGPT", "url": "https://chatgpt.com"},
     {"group": "AI", "sub": "대화·질문", "title": "Claude", "url": "https://claude.ai"},
@@ -196,9 +219,9 @@ MORE_LINKS = [
     {"group": "학교·행정", "title": "학교알리미", "url": "https://www.schoolinfo.go.kr"},
     {"group": "학교·행정", "title": "정부24", "url": "https://www.gov.kr"},
     {"group": "입시·학습", "title": "대입정보포털 어디가", "url": "https://www.adiga.kr"},
-    {"group": "입시·학습", "title": "KAIST 입학", "url": "https://admission.kaist.ac.kr"},
-    {"group": "입시·학습", "title": "UNIST", "url": "https://www.unist.ac.kr"},
-    {"group": "입시·학습", "title": "POSTECH", "url": "https://www.postech.ac.kr"},
+    {"group": "입시·학습", "title": "KAIST 입학", "url": "https://admission.kaist.ac.kr", "keywords": ["카이스트"]},
+    {"group": "입시·학습", "title": "UNIST", "url": "https://www.unist.ac.kr", "keywords": ["유니스트"]},
+    {"group": "입시·학습", "title": "POSTECH", "url": "https://www.postech.ac.kr", "keywords": ["포스텍", "포항공대"]},
     {"group": "입시·학습", "title": "서울대 입학", "url": "https://admission.snu.ac.kr"},
     {"group": "입시·학습", "title": "EBSi", "url": "https://www.ebsi.co.kr"},
     {"group": "탐구·연구", "sub": "물리", "title": "arXiv", "url": "https://arxiv.org"},
@@ -267,7 +290,7 @@ MORE_LINKS = [
     {"group": "도구", "title": "WolframAlpha", "url": "https://www.wolframalpha.com"},
     {"group": "도구", "title": "PhET 시뮬레이션", "url": "https://phet.colorado.edu/ko/"},
     {"group": "도구", "title": "백준", "url": "https://www.acmicpc.net"},
-    {"group": "도구", "title": "기상청 날씨누리", "url": "https://www.weather.go.kr"},
+    {"group": "도구", "title": "기상청 날씨누리", "url": "https://www.weather.go.kr", "keywords": ["날씨", "기온", "미세먼지"]},
 ]
 
 # 3-3. AI 커넥터 (Claude·ChatGPT 같은 AI에 연결해서 쓰는 도구. 주소를 눌러 들어가는 사이트가 아니라, AI 설정에 붙여 넣는 주소)
@@ -579,7 +602,9 @@ def simple_text(text):
 
 
 def card(title, desc, buttons=None):
-    c = {"title": str(title)[:50], "description": str(desc or "")[:230]}
+    # 카카오 규칙: 카드 한 장은 제목과 설명을 합쳐 400자까지 (여러 장을 옆으로 넘기는 카드는 설명 128자, carousel 에서 줄임)
+    title = str(title)[:50]
+    c = {"title": title, "description": str(desc or "")[:400 - len(title)]}
     if buttons:
         c["buttons"] = buttons[:3]
     return c
@@ -590,7 +615,19 @@ def link_button(label, url):
 
 
 def carousel(kind, items):
-    return {"carousel": {"type": kind, "items": items[:10]}}
+    items = [dict(c) for c in items[:10]]
+    for c in items:
+        if len(c.get("description") or "") > 128:
+            c["description"] = c["description"][:127] + "…"
+    return {"carousel": {"type": kind, "items": items}}
+
+
+def josa(word, with_final, without):
+    # 받침에 맞는 조사 고르기: josa("체육관", "은", "는") → "은". 괄호로 끝나면 괄호 앞 글자를 봄
+    last = re.sub(r"\([^()]*\)$", "", word)[-1:]
+    if "가" <= last <= "힣":
+        return with_final if (ord(last) - ord("가")) % 28 else without
+    return with_final if last in "013678LMNR" else without
 
 
 def quick(label, text=None):
@@ -654,14 +691,14 @@ def live_links():
 
 
 def main_quick():
-    labels = ["오늘 급식", "내일 급식", "시간표", "급식 알림", "학사일정", "학교 기사", "동아리"]
+    labels = ["오늘 급식", "내일 급식", "시간표", "학교 앱", "학사일정", "급식 알림", "동아리"]
     if any(not is_sample(e.get("title", "")) for e in EVENTS):
         labels.append("행사")
     if any(not is_sample(p.get("title", "")) for p in PROMO):
         labels.append("홍보")
     base = [quick(t) for t in labels]
     links = [quick(l["title"]) for l in live_links()[:2]]
-    return (base + links + [quick("링크 모음")])[:10]
+    return (base + links)[:9] + [quick("링크 모음")]   # 버튼은 10개까지. 행사·홍보가 늘어도 링크 모음은 남김
 
 
 def split_text(text, size=990):
@@ -691,6 +728,8 @@ BLOCKS = {
     "동아리": "clubs",
     "홍보": "promo",
     "링크 모음": "links",
+    "학교 앱": "apps",
+    "우리 학교 앱": "apps",
     "급식 알림": "noti",
     "학교 기사": "news",
     "AI 사이트": "ai",
@@ -705,50 +744,123 @@ BLOCKS = {
 }
 
 
+ASK_PLACE = re.compile(r"어디|위치|몇층|가는길|찾아가")
+NOT_PLACE = re.compile(r"알리미|선생|교직원|교사위치|쌤|신청|예약|동아리|사이트|링크")
+ASK_SCHOOL_DAY = re.compile(r"학교안?(가[?!]*$|가나|가요|가냐|가야|가는날|쉬)|등교")
+ASK_MEAL = re.compile(r"급식|식단|밥|조식|중식|석식|아침|점심|저녁|다음끼니|뭐나와|뭐나오|뭐먹|메뉴뭐|(오늘|내일|모레|요일|\d일)의?메뉴")
+ASK_CONTACT = re.compile(r"전화|연락처|팩스|학교주소")
+
+
+def find_more(low):
+    # 링크 모음에서 학생 말에 맞는 링크 찾기. 이름이 똑같은 것 → 검색어(keywords)가 든 것(가장 긴 낱말) 순서
+    best, size = "", 0
+    for m in MORE_LINKS:
+        if not m.get("url"):
+            continue
+        if squash(m["title"]).lower() == low:
+            return m["title"]
+        for w in m.get("keywords", []):
+            w = squash(w).lower()
+            if w in low and len(w) > size:
+                best, size = m["title"], len(w)
+    return best
+
+
+def find_more_title(low):
+    # 검색어를 따로 적지 않은 링크도 이름으로 찾기: "KAIST", "백준 링크" (가장 길게 맞는 이름)
+    best, size = "", 0
+    for m in MORE_LINKS:
+        if not m.get("url"):
+            continue
+        t = m["title"].lower()
+        words = [squash(t)] + ([w for w in re.split(r"[ ()]+", t)[:1] if len(w) >= 3])
+        for w in words:
+            # 영어 이름은 다른 낱말의 일부가 아닐 때만 (예: "earth" 가 "earthquake" 에 걸리지 않게)
+            hit = re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low) if re.match(r"[a-z]", w) else w in low
+            if hit and len(w) > size:
+                best, size = m["title"], len(w)
+    return best
+
+
 def by_words(utter):
     u = squash(utter)
     low = u.lower()
+    if re.search(r"알림|알람", u) and "시간표" in u:
+        return "noti"
     if re.search(r"시간표|\d교시|수업|([1-9]학년\d{1,2}반)", u):
         return "timetable"
     if ("동아리" in u and "게시판" not in u) or any(low in club_keys(c) for c in CLUBS):
         return "clubs"
+    if ASK_SCHOOL_DAY.search(u):
+        return "schoolday"
+    if ASK_PLACE.search(u) and not NOT_PLACE.search(u) and (find_rooms(low) or "화장실" in u):
+        return "place"
     for l in live_links():
         words = [l["title"]] + l.get("keywords", [])
         if any(squash(w) in u for w in words):
             return "link:" + l["title"]
-    for m in MORE_LINKS:   # 링크 모음에 있는 링크 가운데 검색어(keywords)를 적어 둔 것
-        if m.get("url") and any(squash(w) in u for w in m.get("keywords", [])):
-            return "link:" + m["title"]
+    m = find_more(low)
+    if m:
+        return "link:" + m
     if re.search(r"알림|알람", u):
         return "noti"
     if re.search(r"기사|뉴스|신문|보도", u):
         return "news"
     if re.search(r"시약|커넥터|mcp|msds", u, re.I):
         return "conn"
-    if re.search(r"(?<![a-z])ai(?![a-z])|인공지능|gpt|지피티|제미나이|클로드|베이즈", u, re.I):
+    if re.search(r"(?<![a-z])ai(?![a-z])|인공지능|gpt|지피티|제미나이|클로드|베이즈", u, re.I) and low not in ROOMS:
         return "ai"
-    if re.search(r"급식|식단|밥|조식|중식|석식|아침|점심|저녁", u):
+    if ASK_MEAL.search(u):
         return "meal"
-    if "동아리" in u:
-        return "clubs"
+    if ASK_CONTACT.search(u):
+        return "contact"
+    if re.search(r"홈페이지|홈피", u):
+        return "homepage"
     if re.search(r"홍보|소식|공지|모집", u):
         return "promo"
     if re.search(r"행사|이벤트", u):
         return "events"
-    if re.search(r"학사|일정|시험|고사|방학|휴업", u):
+    if re.search(r"학사|일정|휴업", u) or topic_of(u):
         return "schedule"
-    if re.search(r"링크|바로가기", u):
+    if re.search(r"링크|바로가기", u) and not find_more_title(low):
         return "links"
     for name in sorted(ROOMS, key=len, reverse=True):
-        if name in u.lower():
+        if name in low:
             return "room:" + name
+    if "화장실" in u or squash(low) in ROOM_ALIAS:
+        return "place"
     if any(k in low for c in CLUBS for k in club_keys(c)):
         return "clubs"
+    if BUILDING.search(u):
+        return "building"
     if re.search(r"지도|약도|몇층|어디", u):
         return "map"
-    if re.search(r"메뉴|처음|도움|시작|안녕|하이", u):
+    m = find_more_title(low)
+    if m:
+        return "link:" + m
+    if re.search(r"앱|어플|사이트|설치|울곽|놀거리", u):
+        return "apps"
+    if re.search(r"고마워|고맙|감사|땡큐|ㄱㅅ|수고", u):
+        return "thanks"
+    if re.search(r"메뉴|처음|도움|시작|안녕|하이|ㅎㅇ|헬로|뭐할수|뭐해|기능|^(hi|hello)", low):
         return "home"
     return ""
+
+
+GUESS_WORDS = ["급식", "오늘 급식", "내일 급식", "시간표", "학사일정", "급식 알림", "학교 기사", "동아리", "학교 지도", "링크 모음", "학교 앱",
+               "기상곡 신청", "게시판", "화학실·생물실 신청", "교직원 위치 찾기", "위치알리미", "홈페이지", "기말고사", "중간고사", "방학"]
+
+
+def guess(utter):
+    # 오타 짐작: "시간펴" → "시간표". 한글을 자모로 풀어 견주고, 아주 비슷할 때만 알려 줌
+    def jamo(s):
+        return unicodedata.normalize("NFD", squash(s).lower())
+    u = jamo(utter)
+    if not 2 <= len(squash(utter)) <= 15:
+        return ""
+    words = GUESS_WORDS + [m["title"] for m in MORE_LINKS if m["group"] == APPS_GROUP]
+    score, word = max((difflib.SequenceMatcher(None, u, jamo(w)).ratio(), w) for w in words)
+    return word if score >= 0.8 else ""
 
 
 def handle(utter, block="", user=""):
@@ -761,7 +873,22 @@ def handle(utter, block="", user=""):
                 return one_link(l)
         for m in MORE_LINKS:
             if m["title"] == what[5:] and m.get("url"):
-                return one_link({"title": m["title"], "desc": m.get("desc") or "[" + m["group"] + "]", "url": m["url"]})
+                return one_link({"title": m["title"], "desc": m.get("desc") or "[" + m["group"] + "]", "url": m["url"], "button": m.get("button")})
+    if what == "apps":
+        return apps()
+    if what == "place":
+        return place(utter)
+    if what == "building":
+        return building(utter)
+    if what == "schoolday":
+        return school_day(utter)
+    if what == "contact":
+        return contact()
+    if what == "homepage":
+        url = next((m["url"] for m in more_links() if m["title"] == "학교 홈페이지"), "http://www.ushs.hs.kr")
+        return one_link({"title": "학교 홈페이지", "desc": SCHOOL_NAME + " 홈페이지예요.", "url": url})
+    if what == "thanks":
+        return reply([simple_text("도움이 됐다니 기뻐요! 또 궁금한 게 있으면 언제든 물어보세요.")])
     if what == "noti":
         return noti()
     if what == "news":
@@ -786,7 +913,7 @@ def handle(utter, block="", user=""):
         return promo()
     if what == "links":
         return all_links()
-    return home(unknown=(what != "home"))
+    return home(unknown=(what != "home"), utter=utter)
 
 
 # ---------- 급식 ----------
@@ -804,6 +931,9 @@ def meal_kind(u):
 def parse_day(utter, rollover):
     u = squash(utter)
     t = today()
+    m = re.search(r"(?<!\d)(\d{1,2})일(뒤|후)", u)
+    if m:
+        return t + timedelta(days=int(m.group(1))), None
     if "모레" in u:
         return t + timedelta(days=2), "모레"
     if "내일" in u:
@@ -824,6 +954,11 @@ def parse_day(utter, rollover):
             return d, None
         except ValueError:
             pass
+    m = re.search(r"(?<!\d)(\d{1,2})일(?!\d)", u)
+    if m and not re.search(r"\d월", u):   # 달 없이 "28일": 지난 일주일부터 앞으로 한 달 남짓 사이에서 그 날짜를 찾음
+        for n in range(-7, 40):
+            if (t + timedelta(days=n)).day == int(m.group(1)):
+                return t + timedelta(days=n), None
     m = re.search(r"(다음주|담주|이번주)?([월화수목금토일])요일", u)
     if m:
         diff = WEEK.index(m.group(2)) - t.weekday()
@@ -852,31 +987,192 @@ def clean_menu(dish):
     return "\n".join("· " + x for x in menu_items(dish))
 
 
-def meal(utter):
-    kind = meal_kind(squash(utter))
-    day, label = parse_day(utter, rollover=not kind)
-    params = {"MLSV_YMD": day.strftime("%Y%m%d")}
-    if kind:
-        params["MMEAL_SC_CODE"] = kind
-    rows = neis("mealServiceDietInfo", params)
-    head = (label + " · " if label else "") + md_label(day)
-    prev, nxt = day - timedelta(days=1), day + timedelta(days=1)
-    q = [
-        quick(f"◀ {prev.month}/{prev.day}", f"{prev.month}/{prev.day} 급식"),
-        quick(f"{nxt.month}/{nxt.day} ▶", f"{nxt.month}/{nxt.day} 급식"),
-        quick("오늘 급식"), quick("내일 급식"), quick("처음으로"),
-    ]
-    if not rows:
-        return reply([simple_text(head + " 급식 정보가 없어요.\n주말·공휴일이거나 아직 식단이 올라오지 않았을 수 있어요.")], q)
-    rows = sorted(rows, key=lambda r: r.get("MMEAL_SC_CODE", ""))
+MEAL_NAMES = {"1": "아침", "2": "점심", "3": "저녁"}
+MEAL_AHEAD = 14   # 그날 급식이 없을 때 며칠 뒤까지 살펴볼지
+
+
+def meal_rows(start, end):
+    # start 부터 end 까지의 급식 [(날짜, 끼니 코드, 나이스 줄)]. 인증키가 없으면 나이스가 5줄만 주므로 첫날 것만 물음
+    params = {"MLSV_FROM_YMD": start.strftime("%Y%m%d"), "MLSV_TO_YMD": end.strftime("%Y%m%d")} if NEIS_KEY else {"MLSV_YMD": start.strftime("%Y%m%d")}
+    out = []
+    for r in neis("mealServiceDietInfo", params):
+        try:
+            d = datetime.strptime(str(r.get("MLSV_YMD"))[:8], "%Y%m%d").date()
+        except ValueError:
+            continue
+        out.append((d, str(r.get("MMEAL_SC_CODE", "")), r))
+    return sorted(out, key=lambda x: x[:2])
+
+
+def meal_bubbles(rows, head):
     outs = []
-    for r in rows[:3]:
+    for d, c, r in rows[:3]:
         cal = "\n\n(" + r["CAL_INFO"] + ")" if r.get("CAL_INFO") else ""
         outs.append(simple_text(f"🍚 {head} {r.get('MMEAL_SC_NM', '')}\n\n{clean_menu(r.get('DDISH_NM'))}{cal}"))
-    return reply(outs, q)
+    return outs
+
+
+def meal_week(utter, kind):
+    u = squash(utter)
+    t = today()
+    mon = t - timedelta(days=t.weekday())
+    if re.search(r"다음주|담주", u) or t.weekday() >= 5:   # 주말에 "이번 주"는 시간표처럼 다가오는 주
+        mon += timedelta(days=7)
+    if re.search(r"지난주|저번주", u):
+        mon = t - timedelta(days=t.weekday() + 7)
+    sun = mon + timedelta(days=6)
+    name = " " + MEAL_NAMES[kind] if kind else ""
+    head = f"🍚 {mon.month}월 {mon.day}일 ~ {sun.month}월 {sun.day}일{name} 급식"
+    days = {}
+    for d, c, r in meal_rows(mon, sun):
+        if (not kind or c == kind) and mon <= d <= sun:
+            days.setdefault(d, []).append((MEAL_NAMES.get(c, "") + ": " if not kind else "") + ", ".join(menu_items(r.get("DDISH_NM"))))
+    pre = "다음주 " if re.search(r"다음주|담주", u) else ("지난주 " if re.search(r"지난주|저번주", u) else "이번주 ")
+    q = [quick(n, pre + n + " 급식") for c, n in MEAL_NAMES.items() if c != kind]
+    q += [quick("다음 주 급식", "다음주" + name + " 급식")] if pre != "다음주 " else [quick("이번 주 급식", "이번주" + name + " 급식")]
+    q += [quick("오늘 급식"), quick("내일 급식"), quick("처음으로")]
+    if not days:
+        return reply([simple_text(head + "\n\n급식 정보가 없어요. 방학·연휴이거나 아직 식단이 올라오지 않았을 수 있어요.")], q)
+    return reply(split_text(head + "\n\n" + "\n\n".join(f"[{md_label(d)}]\n" + "\n".join(v) for d, v in sorted(days.items()))), q)
+
+
+def meal(utter):
+    u = squash(utter)
+    kind = meal_kind(u)
+    if re.search(r"이번주|다음주|담주|지난주|저번주|주간|일주일", u) and not re.search(r"[월화수목금토일]요일", u):
+        return meal_week(utter, kind)
+    t = today()
+    if re.search(r"다음(급식|끼니|밥)|지금급식", u):   # 지금 시각에서 가장 가까운 끼니 하나
+        day, code = app_focus()
+        rows = [x for x in meal_rows(day, day + timedelta(days=MEAL_AHEAD)) if x[:2] >= (day, code)][:1]
+        if rows:
+            return reply(meal_bubbles(rows, md_label(rows[0][0])), [quick("오늘 급식"), quick("내일 급식"), quick("이번 주 급식"), quick("처음으로")])
+    day, label = parse_day(utter, rollover=not kind)
+    rows = [x for x in meal_rows(day, day + timedelta(days=MEAL_AHEAD)) if not kind or x[1] == kind]
+    here = [x for x in rows if x[0] == day]
+    head = (label + " · " if label else "") + md_label(day)
+    prev, nxt = day - timedelta(days=1), day + timedelta(days=1)
+    name = MEAL_NAMES.get(kind, "급식")   # "내일 점심"을 보다가 날짜를 넘기면 점심만 이어서 보여 줌
+    q = [
+        quick(f"◀ {prev.month}/{prev.day}", f"{prev.month}/{prev.day} {name}"),
+        quick(f"{nxt.month}/{nxt.day} ▶", f"{nxt.month}/{nxt.day} {name}"),
+        quick("오늘 급식"), quick("내일 급식"), quick("이번 주 급식"), quick("처음으로"),
+    ]
+    if here:
+        return reply(meal_bubbles(here, head), q)
+    msg = head + " " + name + " 정보가 없어요.\n주말·공휴일이거나 아직 식단이 올라오지 않았을 수 있어요."
+    later = [x for x in rows if x[0] > day and x[0] >= t]
+    if not later:
+        return reply([simple_text(msg)], q)
+    # 급식이 없는 날이면 그다음 급식을 이어서 보여 줌 (말풍선은 모두 3개까지라 두 끼까지)
+    first = [x for x in later if x[0] == later[0][0]]
+    return reply([simple_text(msg + "\n\n그다음 급식은 " + md_label(first[0][0]) + "이에요.")] + meal_bubbles(first[:2], md_label(first[0][0])),
+                 [quick(f"{first[0][0].month}/{first[0][0].day} 전체", f"{first[0][0].month}/{first[0][0].day} 급식")] + q)
 
 
 # ---------- 학사일정 ----------
+
+# 일정 이름으로 묻는 말 → (보여 줄 이름, 학사일정에서 찾을 말). 위에서부터 먼저 맞는 것을 씀
+TOPICS = [
+    (r"수능", "수능", r"수학능력|수능"),
+    (r"중간고사|중간시험", "중간고사", r"중간고사"),
+    (r"기말고사|기말시험|기말", "기말고사", r"기말고사"),
+    (r"시험|고사", "시험", r"고사|시험|수학능력"),
+    (r"개학", "개학", r"개학"),
+    (r"방학", "방학", r"방학|종업식|개학"),
+    (r"종업식", "종업식", r"종업식"),
+    (r"졸업", "졸업식", r"졸업"),
+    (r"입학식", "입학식", r"입학식"),
+    (r"축제", "축제", r"축제"),
+    (r"휴일|쉬는날|노는날|연휴", "쉬는 날", r""),
+]
+
+
+def topic_of(u):
+    return next((x for x in TOPICS if re.search(x[0], u)), None)
+
+
+def sched_items(start, end):
+    """start~end 의 일정 [{"s": date, "e": date, "name", "kind"}].
+    학기 학사일정표(앱과 같은 것, /cal/edit 에서 고친 것 포함)가 있는 달은 그것을, 없는 달은 나이스 학사일정을 씀"""
+    ti = term_info()
+    if ti and ti["months"][0] <= start.strftime("%Y-%m") <= ti["months"][-1]:
+        out = []
+        for x in ti["items"]:
+            s, e = datetime.strptime(x["s"], "%Y-%m-%d").date(), datetime.strptime(x["e"], "%Y-%m-%d").date()
+            if s <= end and e >= start:
+                out.append({"s": s, "e": e, "name": x["name"], "kind": x["kind"]})
+        return out
+    out, seen = [], set()
+    for r in sorted(neis("SchoolSchedule", {"AA_FROM_YMD": start.strftime("%Y%m%d"), "AA_TO_YMD": end.strftime("%Y%m%d")}),
+                    key=lambda r: r.get("AA_YMD", "")):
+        name = (r.get("EVENT_NM") or "").strip()
+        key = str(r.get("AA_YMD", ""))[:8] + name
+        if not name or "토요휴업일" in name or key in seen:
+            continue
+        seen.add(key)
+        d = datetime.strptime(str(r["AA_YMD"])[:8], "%Y%m%d").date()
+        out.append({"s": d, "e": d, "name": name, "kind": "휴일" if r.get("SBTR_DD_SC_NM") in ("공휴일", "휴업일") else ""})
+    return out
+
+
+def sched_line(x):
+    when = short_label(x["s"].strftime("%Y%m%d"))
+    if x["e"] != x["s"]:
+        when += "~" + short_label(x["e"].strftime("%Y%m%d"))
+    return when + "  " + x["name"] + ("  (휴일)" if x["kind"] == "휴일" else "")
+
+
+def on_vacation(day):
+    # 종업식 다음 날부터 개학 전날까지면 True. 학기 학사일정표에 적힌 것만 보고 판단함
+    last = None
+    ti = term_info()
+    for x in ti["items"] if ti else []:
+        if x["s"] <= day.isoformat() and re.search(r"개학|종업식|방학식", x["name"]):
+            last = x
+    return bool(last and last["s"] < day.isoformat() and "개학" not in last["name"])
+
+
+def sched_quick():
+    t = today()
+    return [quick("이번 달 일정", f"{t.month}월 일정"), quick("다음 달 일정", f"{t.month % 12 + 1}월 일정"), quick("이번 주 일정"),
+            quick("시험 언제야"), quick("방학 언제야"), quick("행사"), quick("처음으로")]
+
+
+def when_is(topic):
+    # "시험 언제야", "방학 언제야": 앞으로 남은 것만 며칠 남았는지와 함께. 다 지났으면 가장 최근 것을 알려 줌
+    t = today()
+    _, name, pat = topic
+    def pick(items):
+        return [x for x in items if (re.search(pat, x["name"]) if pat else x["kind"] == "휴일")]
+    ahead = pick(sched_items(t, t + timedelta(days=200)))
+    if ahead:
+        lines = [sched_line(x) + "  · " + ("진행 중" if x["s"] < t else dday(x["s"])) for x in ahead[:12]]
+        return reply([simple_text("📅 다가오는 " + name + " 일정\n\n" + "\n".join(lines))], sched_quick())
+    past = pick(sched_items(t - timedelta(days=100), t - timedelta(days=1)))
+    text = "📅 학사일정표에 남아 있는 " + name + " 일정이 없어요."
+    if past:
+        text += "\n\n가장 최근 일정\n" + "\n".join(sched_line(x) for x in past[-4:])
+    return reply([simple_text(text)], sched_quick())
+
+
+def school_day(utter):
+    # "내일 학교 가?"
+    day, label = parse_day(utter, rollover=False)
+    items = sched_items(day, day)
+    off = [x for x in items if x["kind"] == "휴일"]
+    if off:
+        say = off[0]["name"] + josa(off[0]["name"], "이라", "라") + " 쉬는 날이에요."
+    elif day.weekday() >= 5:
+        say = "주말이라 수업이 없어요."
+    elif on_vacation(day):
+        say = "학사일정표를 보면 방학 기간이에요."
+    else:
+        say = "학사일정표에 쉬는 날로 적혀 있지 않은 평일이에요."
+    rest = [sched_line(x) for x in items if x not in off]
+    return reply([simple_text((label + " · " if label else "") + md_label(day) + "\n\n" + say + ("\n\n이날 일정\n" + "\n".join(rest) if rest else ""))],
+                 [quick("내일 급식"), quick("시간표"), quick("이번 주 일정"), quick("학사일정"), quick("처음으로")])
+
 
 def schedule(utter, intro=""):
     t = today()
@@ -885,7 +1181,8 @@ def schedule(utter, intro=""):
     u = squash(utter)
     mon = 0
     m = re.search(r"(\d{1,2})월", u)
-    if m and 1 <= int(m.group(1)) <= 12:
+    one_day = re.search(r"\d일|오늘|내일|모레|어제|\d/\d|[월화수목금토일]요일", u)
+    if m and 1 <= int(m.group(1)) <= 12 and not one_day:
         mon = int(m.group(1))
     elif "다음달" in u or "담달" in u:
         mon = t.month % 12 + 1
@@ -900,30 +1197,18 @@ def schedule(utter, intro=""):
         start = datetime(year, mon, 1).date()
         end = (datetime(year + (mon == 12), mon % 12 + 1, 1) - timedelta(days=1)).date()
         title = f"{year}년 {mon}월 학사일정"
-    lines, seen = [], set()
-    ti = term_info()
-    if ti and ti["months"][0] <= start.strftime("%Y-%m") <= ti["months"][-1]:
-        # 학기 학사일정표(앱과 같은 것, /cal/edit 에서 고친 것 포함)가 있는 달은 그것을 보여 줌
-        s0, e0 = start.isoformat(), end.isoformat()
-        for x in ti["items"]:
-            if x["s"] <= e0 and x["e"] >= s0:
-                when = short_label(x["s"].replace("-", ""))
-                if x["e"] != x["s"]:
-                    when += "~" + short_label(x["e"].replace("-", ""))
-                lines.append(when + "  " + x["name"] + ("  (휴일)" if x["kind"] == "휴일" else ""))
-        rows = []
-    else:
-        rows = neis("SchoolSchedule", {"AA_FROM_YMD": start.strftime("%Y%m%d"), "AA_TO_YMD": end.strftime("%Y%m%d")})
-    for r in sorted(rows, key=lambda r: r.get("AA_YMD", "")):
-        name = (r.get("EVENT_NM") or "").strip()
-        if not name or "토요휴업일" in name:
-            continue
-        line = short_label(r["AA_YMD"]) + "  " + name
-        if line not in seen:
-            seen.add(line)
-            lines.append(line)
-    nm = t.month % 12 + 1
-    q = [quick("이번 달 일정", f"{t.month}월 일정"), quick("다음 달 일정", f"{nm}월 일정"), quick("행사"), quick("처음으로")]
+    elif one_day:
+        start, label = parse_day(utter, rollover=False)
+        end = start
+        title = (label + " · " if label else "") + md_label(start) + " 학사일정"
+    elif re.search(r"이번주|다음주|담주", u):
+        start = t - timedelta(days=t.weekday()) + timedelta(days=7 if re.search(r"다음주|담주", u) else 0)
+        end = start + timedelta(days=6)
+        title = f"{start.month}월 {start.day}일 ~ {end.month}월 {end.day}일 학사일정"
+    elif topic_of(u) and not intro:
+        return when_is(topic_of(u))
+    lines = [sched_line(x) for x in sched_items(start, end)]
+    q = sched_quick()
     pre = intro + "\n\n" if intro else ""
     if not lines:
         return reply([simple_text(pre + "📅 " + title + "\n\n등록된 일정이 없어요.")], q)
@@ -1113,6 +1398,12 @@ def timetable(utter, user=""):
     d = [x for x in tt_week(g, c, day) if x["date"] == day][0]
     if not d["periods"]:
         return reply([simple_text(head + "\n\n시간표가 없어요. 휴업일·방학이거나 아직 나이스에 올라오지 않았을 수 있어요.")], q)
+    m = re.search(r"(?<!\d)(\d{1,2})교시", u)
+    if m:   # "3교시 뭐야"처럼 물으면 그 교시를 먼저 말해 줌
+        p = int(m.group(1))
+        subj = d["periods"].get(p)
+        where = tt_room(subj) if subj else ""
+        head += f"\n\n👉 {p}교시: " + (subj + (f" ({where})" if where else "") if subj else "수업 정보 없음") + "\n\n[전체 시간표]"
     return reply([simple_text(head + "\n\n" + tt_day_text(d) + "\n\n다른 과목 교실은 '수학1실 어디'처럼 교실 이름을 물으면 자리를 알려 드려요.")], q)
 
 
@@ -1234,14 +1525,38 @@ def top_links(items, n):
     return out
 
 
+def app_cards():
+    return [card(m["title"], m["desc"], [link_button(m["button"], m["url"])]) for m in MORE_LINKS if m["group"] == APPS_GROUP and m.get("url")]
+
+
+def apps():
+    first = {"textCard": card(SCHOOL_NAME + " 앱", "급식, 시간표, 학사일정, 학교 지도를 한 화면에서 봐요. 휴대폰 홈 화면에 추가하면 앱처럼 쓸 수 있어요. 아래에 있는 다른 앱도 눌러 보세요.",
+                              [link_button("앱 열기", APP_URL)])}
+    return reply([first, carousel("textCard", app_cards())])
+
+
 def all_links():
     items = [card(l["title"], l["desc"], [link_button(l.get("button") or "열기", l["url"])]) for l in live_links()]
-    more = [card(m["title"], "[" + m["group"] + (" · " + m["sub"] if m.get("sub") else "") + "]", [link_button("열기", m["url"])]) for m in top_links(more_links(), 1)]
-    outs = [carousel("textCard", items)]
-    for i in (0, 10):
-        if more[i:i + 10]:
-            outs.append(carousel("textCard", more[i:i + 10]))
-    return reply(outs)
+    # 카드는 한 줄에 10장까지라, 나머지 링크는 묶음마다 앞의 2개(갈래가 있는 묶음은 갈래마다 1개)까지만 보여 줌
+    count, picks = {}, []
+    for m in top_links(more_links(), 1):
+        count[m["group"]] = count.get(m["group"], 0) + 1
+        if m["group"] != APPS_GROUP and count[m["group"]] <= 2:
+            picks.append(m)
+    more = [card(m["title"], "[" + m["group"] + (" · " + m["sub"] if m.get("sub") else "") + "]", [link_button("열기", m["url"])]) for m in picks[:9]]
+    more.append(card("링크 더 보기", "과목별 탐구 자료, AI, 입시, 도구 링크가 앱에 모두 있어요.", [link_button("앱 열기", APP_URL + "/#s-more")]))
+    return reply([carousel("textCard", items), carousel("textCard", app_cards()), carousel("textCard", more)])
+
+
+def contact():
+    rows = neis("schoolInfo", {"ATPT_OFCDC_SC_CODE": ATPT_CODE, "SD_SCHUL_CODE": SCHOOL_CODE or school_code()}, with_school=False)
+    r = rows[0] if rows else {}
+    def get(k):
+        return str(r.get(k) or "").strip()
+    lines = [n + ": " + v for n, v in (("전화", get("ORG_TELNO")), ("팩스", get("ORG_FAXNO")), ("주소", (get("ORG_RDNMA") + " " + get("ORG_RDNDA")).strip())) if v]
+    if not lines:
+        return reply([simple_text("학교 연락처를 불러오지 못했어요. 잠시 뒤 다시 물어봐 주세요.")])
+    return reply([{"textCard": card(SCHOOL_NAME, "\n".join(lines) + "\n\n나이스에 등록된 학교 정보예요.", [link_button("학교 홈페이지", get("HMPG_ADRES") or APP_URL)])}])
 
 
 # ---------- 학교 지도 ----------
@@ -1269,35 +1584,93 @@ def room_names():
 
 
 ROOMS = room_names()
+ROOM_ALIAS = {"도서관": "도서실", "편의점": "매점", "헬스장": "울곽gym", "강당": "박학당"}   # 다르게 부르는 이름 (앱 지도 찾기의 MALIAS 와 같음)
+BUILDING = re.compile(r"(본관|탐구|창의|실험|기숙사)동?")
 ROOM_NUMS = {t[5].lower() for f in MAP for t in f["t"] if t[5]}   # 호실 번호로 물은 것인지 알아보는 데 씀
 
 
-def map_button():
-    return [link_button("지도 보기", request.host_url.replace("http://", "https://") + "#s-map")]
+def map_button(key=""):
+    # key 를 주면 앱 지도가 그 교실을 표시한 채로 열림 (page.py roomHash: #room=층.글자번호)
+    spot = "s-map"
+    if key:
+        name = ROOMS[key][0]
+        for i, f in enumerate(MAP):
+            j = next((j for j, t in enumerate(f["t"]) if name in (t[4], t[5]) and t[4]), None)
+            if j is not None:
+                spot = f"room={i}.{j}"
+                break
+    return [link_button("지도에서 보기" if key else "지도 보기", APP_URL + "/#" + spot)]
 
 
 def room(key):
     name, fl = ROOMS[key]
     where = ", ".join(sorted(set(fl)))
     if key in ROOM_NUMS:   # 호실 번호로 물었을 때: "B301 → 본관동 3층 일반물리실험실"
-        return reply([{"textCard": card("📍 " + name, name + " → " + where, map_button())}])
-    return reply([{"textCard": card("📍 " + name, name + "은(는) " + where + "에 있어요.", map_button())}])
+        return reply([{"textCard": card("📍 " + name, name + " → " + where, map_button(key))}])
+    return reply([{"textCard": card("📍 " + name, name + josa(name, "은", "는") + " " + where + "에 있어요.", map_button(key))}])
+
+
+def find_rooms(low):
+    # "생물실 위치"처럼 자리를 묻는 말에서 교실 찾기. 이름이 똑같은 것이 있으면 그것만, 없으면 그 말이 든 교실 모두
+    w = re.sub(r"어디에?(있어|있나|있음|있냐|야|임|지|에요|예요|인가요)?요?|위치|몇층(이야|에있어|임)?|가는길|찾아가\S*|알려줘|지도|은$|는$|이$|가$|[?!.~]", "", low)
+    w = re.sub(r"(은|는|이|가)$", "", w) if len(w) > 2 else w
+    w = ROOM_ALIAS.get(w, w)
+    if w in ROOMS:
+        return [w]
+    if len(w) < 2:
+        return []
+    stem = w[:-1] if w.endswith("실") and len(w) > 2 else w   # 생물실 → "생물"이 든 교실
+    seen, out = set(), []
+    for k, (name, _) in ROOMS.items():
+        if stem in k and k not in ROOM_NUMS and name not in seen:
+            seen.add(name)
+            out.append(k)
+    return out
+
+
+def place(utter):
+    low = squash(utter).lower()
+    if "화장실" in low:
+        lines = []
+        for f in MAP:
+            n = [sum(1 for r in f["r"] if r[4:5] == [k] or (len(r) > 4 and r[4] == k)) for k in "mf"]
+            lines.append(f"{f['n'][0]}층: 남자화장실 {n[0]}곳, 여자화장실 {n[1]}곳")
+        return reply([{"textCard": card("📍 화장실", "\n".join(lines) + "\n\n지도에서 파란 칸이 남자화장실, 빨간 칸이 여자화장실이에요.", map_button())}])
+    keys = find_rooms(low) or [ROOM_ALIAS[low]]
+    if len(keys) == 1:
+        return room(keys[0])
+    lines = ["· " + ROOMS[k][0] + ": " + ", ".join(sorted(set(ROOMS[k][1]))) for k in keys]
+    return reply(split_text("📍 이런 곳들이 있어요.\n\n" + "\n".join(lines))[:2], [quick(ROOMS[k][0]) for k in keys[:8] if len(ROOMS[k][0]) <= 14] + [quick("학교 지도"), quick("처음으로")])
+
+
+def map_quick():
+    return [quick(b, b + " 교실") for b in ("본관동", "탐구동", "창의동", "실험동", "기숙사")] + [quick("화장실 어디"), quick("3D 학교"), quick("처음으로")]
+
+
+def building(utter):
+    u = squash(utter)
+    b = BUILDING.search(u).group(1)
+    b = b if b == "기숙사" else b + "동"
+    fl = re.search(r"([1-5])층", u)
+    lines = []
+    for f in MAP:
+        if fl and f["n"][0] != fl.group(1):
+            continue
+        names = []
+        for t in f["t"]:
+            if t[6] == b and t[4] and t[4] not in names and not re.fullmatch(r"(외부인숙소 )?[ABC]\d{3}", t[4]):
+                names.append(t[4])   # 기숙사 호실은 너무 많아서 목록에서는 뺌
+        if names:
+            lines.append(f"[{f['n'][0]}층]\n" + ", ".join(names))
+    if not lines:
+        return reply([{"textCard": card("🗺 " + b, "그 층은 지도에 적힌 교실이 없어요.", map_button())}], map_quick())
+    return reply(split_text(f"🗺 {b} 교실\n\n" + "\n\n".join(lines))[:2] + [{"textCard": card("층별 지도", "교실 이름을 보내면 자리를 알려 드려요. (예: 수학1실)", map_button())}], map_quick())
 
 
 def school_map():
-    lines = []
-    seen = list(dict.fromkeys(t[6] for f in MAP for t in f["t"]))
-    order = [b for b in ("본관동", "탐구동", "창의동", "실험동", "기숙사") if b in seen] + [b for b in seen if b not in ("본관동", "탐구동", "창의동", "실험동", "기숙사")]
-    for bld in order:   # 건물마다 1~5층 차례로
-        for f in MAP:
-            names = []
-            for t in f["t"]:
-                if t[6] == bld and t[4] and t[4] not in names and not re.fullmatch(r"(외부인숙소 )?[ABC]\d{3}", t[4]):
-                    names.append(t[4])   # 기숙사 호실은 너무 많아서 목록에서는 뺌
-            if names:
-                lines.append((bld + " " if bld else "") + f["n"][0] + "층: " + ", ".join(names))
-    outs = split_text("🗺 학교 지도\n\n" + "\n\n".join(lines))[:2]
-    return reply(outs + [{"textCard": card("층별 지도", "앱에서 층마다 본관동·탐구동·창의동·실험동을 한 장으로 볼 수 있어요.", map_button())}])
+    text = ("앱에서 층마다 본관동·탐구동·창의동·실험동을 한 장으로 볼 수 있어요.\n\n"
+            "'도서실 어디', 'A208'처럼 교실 이름이나 호실 번호를 보내면 자리를 바로 알려 드려요. 건물마다 어떤 교실이 있는지는 아래 버튼을 눌러 보세요.")
+    return reply([{"textCard": card("🗺 학교 지도", text, map_button() + [link_button("3D로 보기", APP_URL + "/3d")])}], map_quick())
 
 
 def ai_links():
@@ -1381,21 +1754,28 @@ def one_link(l):
 def noti():
     desc = (pick_text(MEAL_ALL) + " 가운데 고른 끼니만 휴대폰 알림으로 보내 드려요(예: 점심만). 로그인 없이 누구나 받을 수 있어요.\n"
             "아래 버튼으로 앱을 열고 끼니를 고른 뒤 '급식 알림 받기'를 누르면 돼요. 카톡 안에서 열리면 '크롬으로 열기'(아이폰은 '사파리로 열기')를 먼저 눌러 주세요.\n"
-            "아이폰은 '홈 화면에 추가'를 한 뒤 그 앱에서 눌러 주세요.")
+            "아이폰은 '홈 화면에 추가'를 한 뒤 그 앱에서 눌러 주세요.\n시간표 알림은 아직 없어요.")
     return reply([{"textCard": card("🔔 급식 알림 받기", desc, [link_button("알림 켜러 가기", APP_URL + "/#meal")])}])
 
 
 # ---------- 첫 화면 ----------
 
-def home(unknown):
+def home(unknown, utter=""):
+    if unknown:
+        word = guess(utter)
+        if word:
+            return reply([simple_text(f"혹시 '{word}'{josa(word, '을', '를')} 찾으셨나요? 아래 버튼을 눌러 보세요.")], [quick(word)] + [b for b in main_quick() if b["label"] != word][:9])
     outs = []
     if unknown:
         outs.append(simple_text("무슨 말인지 잘 모르겠어요 😅 아래 버튼을 눌러 보세요."))
     outs.append({"textCard": card(
         SCHOOL_NAME + " 챗봇",
-        "급식, 시간표, 급식 알림, 학사일정, 학교 기사, 동아리, 각종 신청 링크를 안내해요.\n'내일 점심', '1학년 2반 시간표', '12월 일정'처럼 물어봐도 돼요.",
-        [link_button("앱 열기", APP_URL)],
+        "급식, 시간표, 학사일정, 학교 기사, 교실 위치, 동아리, 각종 신청 링크를 안내해요.\n\n이렇게 물어보세요.\n· 내일 점심 / 이번 주 급식\n· 1학년 2반 시간표\n· 시험 언제야 / 12월 일정\n· 도서실 어디",
+        [link_button("앱 열기", APP_URL), {"action": "message", "label": "학교 지도", "messageText": "학교 지도"},
+         {"action": "message", "label": "학교 기사", "messageText": "학교 기사"}],
     )})
+    if not unknown:
+        outs.append(carousel("textCard", app_cards()))
     return reply(outs)
 
 
