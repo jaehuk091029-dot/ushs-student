@@ -701,17 +701,26 @@ def main_quick():
     return (base + links)[:9] + [quick("링크 모음")]   # 버튼은 10개까지. 행사·홍보가 늘어도 링크 모음은 남김
 
 
-def split_text(text, size=990):
-    parts, cur = [], ""
-    for line in text.split("\n"):
-        if len(cur) + len(line) + 1 > size:
+def split_text(text, limit=3):
+    # 카카오톡은 500자가 넘는 말풍선의 뒷부분을 접으므로, 되도록 500자 안쪽으로 나눔. 빈 줄로 나뉜 덩어리(하루치 급식 등)는 갈라지지 않게 함.
+    # 말풍선은 limit 개까지라, 그 안에 다 안 들어가면 말풍선을 조금씩 키움 (한 말풍선은 1000자까지)
+    parts = []
+    for size in (490, 600, 750, 990):
+        parts, cur = [], ""
+        for block in text.split("\n\n"):
+            pieces = [block] if len(block) <= size else block.split("\n")
+            for i, p in enumerate(pieces):
+                sep = "\n\n" if i == 0 else "\n"
+                if cur and len(cur) + len(sep) + len(p) > size:
+                    parts.append(cur)
+                    cur = p
+                else:
+                    cur = cur + sep + p if cur else p
+        if cur:
             parts.append(cur)
-            cur = line
-        else:
-            cur = cur + "\n" + line if cur else line
-    if cur:
-        parts.append(cur)
-    return [simple_text(p) for p in parts[:3]]
+        if len(parts) <= limit:
+            break
+    return [simple_text(p) for p in parts[:limit]]
 
 
 # ---------- 무슨 질문인지 알아내기 ----------
@@ -1567,7 +1576,7 @@ def contact():
     r = rows[0] if rows else {}
     def get(k):
         return str(r.get(k) or "").strip()
-    lines = [n + ": " + v for n, v in (("전화", get("ORG_TELNO")), ("팩스", get("ORG_FAXNO")), ("주소", (get("ORG_RDNMA") + " " + get("ORG_RDNDA")).strip())) if v]
+    lines = [n + ": " + v for n, v in (("전화", get("ORG_TELNO")), ("팩스", get("ORG_FAXNO")), ("주소", re.sub(r"\s+,", ",", get("ORG_RDNMA") + " " + get("ORG_RDNDA")).strip())) if v]
     if not lines:
         return reply([simple_text("학교 연락처를 불러오지 못했어요. 잠시 뒤 다시 물어봐 주세요.")])
     return reply([{"textCard": card(SCHOOL_NAME, "\n".join(lines) + "\n\n나이스에 등록된 학교 대표 연락처예요.", [link_button("학교 홈페이지", get("HMPG_ADRES") or APP_URL)])}])
@@ -1656,7 +1665,7 @@ def place(utter):
     if len(keys) == 1:
         return room(keys[0])
     lines = ["· " + ROOMS[k][0] + ": " + ", ".join(sorted(set(ROOMS[k][1]))) for k in keys]
-    return reply(split_text("📍 이런 곳들이 있어요.\n\n" + "\n".join(lines))[:2], [quick(ROOMS[k][0]) for k in keys[:8] if len(ROOMS[k][0]) <= 14] + [quick("학교 지도"), quick("처음으로")])
+    return reply(split_text("📍 이런 곳들이 있어요.\n\n" + "\n".join(lines), 2), [quick(ROOMS[k][0]) for k in keys[:8] if len(ROOMS[k][0]) <= 14] + [quick("학교 지도"), quick("처음으로")])
 
 
 def map_quick():
@@ -1680,7 +1689,7 @@ def building(utter):
             lines.append(f"[{f['n'][0]}층]\n" + ", ".join(names))
     if not lines:
         return reply([{"textCard": card("🗺 " + b, "그 층은 지도에 적힌 교실이 없어요.", map_button())}], map_quick())
-    return reply(split_text(f"🗺 {b} 교실\n\n" + "\n\n".join(lines))[:2] + [{"textCard": card("층별 지도", "교실 이름을 보내면 자리를 알려 드려요. (예: 수학1실)", map_button())}], map_quick())
+    return reply(split_text(f"🗺 {b} 교실\n\n" + "\n\n".join(lines), 2) + [{"textCard": card("층별 지도", "교실 이름을 보내면 자리를 알려 드려요. (예: 수학1실)", map_button())}], map_quick())
 
 
 def school_map():
