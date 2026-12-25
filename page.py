@@ -509,7 +509,7 @@ footer a{text-decoration:underline}
         label(); mo.appendChild(mb);
       });
       $("s-more").hidden = !order.length;
-      if (order.length) moreHash();
+      if (order.length) hashGo("s-more");
       var cn = $("conn"); cn.textContent = "";
       (d.connectors || []).forEach(function(c){
         var box = el("div", "conn");
@@ -852,7 +852,7 @@ footer a{text-decoration:underline}
   }
   function loadMap(){
     // 지도는 거의 안 바뀜: 서버가 정한 한 시간 보관을 그대로 씀 (최적화 12/7. 예전엔 cache:no-store 로 매번 받았음)
-    return fetch("/api/map?v=3").then(function(r){ return r.json(); }).then(function(d){ MAP = d || []; $("s-map").hidden = !MAP.length; drawMap(); roomHash(); }).catch(function(){ $("s-map").hidden = true; });
+    return fetch("/api/map?v=3").then(function(r){ return r.json(); }).then(function(d){ MAP = d || []; $("s-map").hidden = !MAP.length; drawMap(); roomHash(); if (MAP.length) hashGo("s-map"); }).catch(function(){ $("s-map").hidden = true; });
   }
   // 3D 학교(/3d)에서 교실을 누르면 /#room=층번호.글자번호 로 옴 → 그 층을 열고 그 방에 표시
   function roomHash(){
@@ -863,13 +863,13 @@ footer a{text-decoration:underline}
     setTimeout(function(){ go("s-map"); }, 1200);   // 위쪽 급식·일정이 늦게 채워져 자리가 밀리면 한 번 더 맞춤
   }
   addEventListener("hashchange", function(){ if (MAP.length) roomHash(); });
-  // 챗봇의 '링크 더 보기'(/#s-more)로 오면 링크 모음을 펼치고 그 자리로 감. 처음 한 번만 (앱을 다시 볼 때마다 loadInfo 가 돌므로)
-  var MOREGO = false;
-  function moreHash(){
-    if (MOREGO || location.hash !== "#s-more") return;
-    MOREGO = true;
-    setTimeout(function(){ go("s-more"); }, 60);
-    setTimeout(function(){ go("s-more"); }, 1200);   // 위쪽 급식·일정이 늦게 채워져 자리가 밀리면 한 번 더 맞춤
+  // 챗봇의 '링크 더 보기'(/#s-more)·'지도 보기'(/#s-map)로 오면 그 칸을 다 그린 뒤 그 자리로 감. 처음 한 번만 (앱을 다시 볼 때마다 loadInfo 가 돌므로)
+  var HASHGO = false;
+  function hashGo(id){
+    if (HASHGO || location.hash !== "#" + id) return;
+    HASHGO = true;
+    setTimeout(function(){ go(id); }, 60);
+    setTimeout(function(){ go(id); }, 1200);   // 위쪽 급식·일정이 늦게 채워져 자리가 밀리면 한 번 더 맞춤
   }
 
   // ----- 급식 알림 -----

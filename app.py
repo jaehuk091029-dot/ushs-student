@@ -1206,6 +1206,8 @@ def schedule(utter, intro=""):
             year = t.year + 1 if mon <= 2 else t.year
         else:
             year = t.year - 1 if mon >= 3 else t.year
+        if (t.year - year) * 12 + t.month - mon > 6:
+            year += 1   # 반년 넘게 지난 달이면 다가오는 달로 봄 (12월에 "3월 일정" → 다음 해 3월)
         start = datetime(year, mon, 1).date()
         end = (datetime(year + (mon == 12), mon % 12 + 1, 1) - timedelta(days=1)).date()
         title = f"{year}년 {mon}월 학사일정"
@@ -1223,7 +1225,7 @@ def schedule(utter, intro=""):
     q = sched_quick()
     pre = intro + "\n\n" if intro else ""
     if not lines:
-        return reply([simple_text(pre + "📅 " + title + "\n\n등록된 일정이 없어요.")], q)
+        return reply([simple_text(pre + "📅 " + title + "\n\n등록된 일정이 없어요." + (" 아직 올라오지 않았을 수 있어요." if start > t else ""))], q)
     return reply(split_text(pre + "📅 " + title + "\n\n" + "\n".join(lines)), q)
 
 
